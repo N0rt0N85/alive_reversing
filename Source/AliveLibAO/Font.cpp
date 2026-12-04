@@ -18,6 +18,7 @@ extern "C" void Tethys_NoteFontRect(s16 x, s16 y);
 extern "C" void Tethys_ForgetFontRect(s16 x, s16 y);
 #endif
 #include "../AliveLibAE/Renderer/IRenderer.hpp"
+#include "TethysLang.hpp" // SATURN 478.ao.5: the atlas of the disc's edition
 
 namespace AO {
 
@@ -26,6 +27,10 @@ ALIVE_VAR(1, 0x4FFD68, FontContext, sFontContext_4FFD68, {});
 ALIVE_VAR(1, 0x5080E4, s16, sDisableFontFlicker_5080E4, 0);
 ALIVE_VAR(1, 0x508BF4, u8, sFontDrawScreenSpace_508BF4, 0);
 
+// SATURN (478.ao.5): these two US tables are compiled out on Saturn, where the
+// atlas of the disc's language is in the language block (below).  They stay in
+// the file because tools/langblock.py reads them: they ARE the English block.
+#ifndef TETHYS_SATURN
 const Font_AtlasEntry sFont1Atlas_4C56E8[116] = {
     {0, 0, 2, 0},
     {0, 0, 9, 0},
@@ -249,6 +254,7 @@ const Font_AtlasEntry sFont2Atlas_4C58B8[104] = {
     {20, 132, 20, 15},
     {40, 132, 20, 15},
     {60, 132, 20, 15}};
+#endif // !TETHYS_SATURN
 
 
 #ifdef TETHYS_SATURN
@@ -256,41 +262,28 @@ const Font_AtlasEntry sFont2Atlas_4C58B8[104] = {
 // shown on the death screen / overlay (src/sys_saturn.cxx row 12 "F").
 extern "C" volatile u32 Tethys_gFontNullPolys = 0;
 
-// SATURN (S8): the localized (French / Spanish) atlas tables, extracted from
-// the shipped AbeWin.exe.  The Saturn build ships localized game data ONLY
-// (build.ps1 emits Tethys.bin from the FR install and Tethys_ES.bin from the
-// ES one), and the localized FONT SHEETS are laid out differently from the US
-// ones, so the US sFont*Atlas_* tables above are simply wrong for our data.
+// SATURN (478.ao.5): THE ATLAS IS IN THE LANGUAGE BLOCK (TethysLang.hpp).
+// The font sheets are localized game data, laid out differently in each
+// edition, so the table of glyph rects has to be the one of the disc's edition:
+// the Euro tables (169 and 157 entries) for the French and Spanish sheets, the
+// US ones (116 and 104) for the English.  Until now this file chose between
+// the generated tethys_euro_atlas.inc and RELIVE's US tables by TETHYS_LANG_EN
+// (Tier A, 2026-09-09), and the two constants of the index rule were compile
+// time.  They are now the block's: gTethysLang.fontCtrlBias and
+// fontPrintableHi, with the entry counts beside them.
 //
-// SATURN (Tier A, 2026-09-09): THE ATLAS IS A LANGUAGE CHOICE, NOT A CONSTANT.
-// The include above used to be unconditional, which quietly made this port
-// unable to serve anything but a localized executable: an English data set got
-// Euro glyph rects, i.e. the whole printable range registered against the wrong
-// sheet, with no error anywhere.  TETHYS_LANG=EN now selects the stock US
-// tables RELIVE already carries above -- no generated file, and not one byte
-// read out of the user's executable.
+// The rule itself is derived, not chosen: BIAS = CTRL_BASE - 8 and PRINTABLE_HI
+// = CTRL_BASE - 1 + 31 (tools/euro_font.py V4).  The US sheet puts the control
+// block at 92, giving 84 and 122; the Euro sheet at 145, giving 137 and 175.
+// tools/langblock.py refuses a block whose two numbers do not agree.
 //
-// The Euro arm is deliberately NOT wrapped in __has_include.  For FR/ES the
-// generated table is MANDATORY: a missing one must break the build loudly,
-// never fall back to US rects underneath localized data, which is a defect no
-// one would see until a tester read a garbled screen.  EN is an explicit
-// request; it is never a fallback.
-#if defined(TETHYS_LANG_EN)
-// The index rule below is derived, not chosen: BIAS = CTRL_BASE - 8 and
-// PRINTABLE_HI = CTRL_BASE - 1 + 31 (tools/euro_font.py V4).  The US sheet puts
-// the control block at CTRL_BASE = 92, giving 84 and 122 -- and the arithmetic
-// checks against the array lengths above: font1 = 92 printable + 24 control
-// glyphs (chars 8..31) = 116 entries, font2 = 92 + 12 (chars 8..19) = 104.
-#define kTethysFont1AtlasEuro sFont1Atlas_4C56E8
-#define kTethysFont2AtlasEuro sFont2Atlas_4C58B8
-enum : int
-{
-    kTethysEuroFontCtrlBias    = 84,
-    kTethysEuroFontPrintableHi = 122,
-};
-#else
-#include "tethys_euro_atlas.inc"
-#endif
+// One atlas per edition, from that edition's executable.  Until 478.ao.5 the
+// Spanish engine carried the FRENCH tables (build.ps1 took whichever localized
+// executable it found first): font2 is identical in both, font1 differs by one
+// entry, the "or" glyph, control code 0x14, 19 px wide in French and 10 px in
+// Spanish (read from the two executables, 2026-12-04).
+#define kTethysFont1AtlasEuro gTethysLang.font1
+#define kTethysFont2AtlasEuro gTethysLang.font2
 
 // SATURN: atlas index rule, ONE definition for the four call sites below.
 // The Euro tables push the control block from index 92 (US) to 145, so the
@@ -311,13 +304,13 @@ enum : s32
 
 static s32 Tethys_AtlasIndex(u8 uc)
 {
-    if (uc <= 32 || uc > kTethysEuroFontPrintableHi)
+    if (uc <= 32 || uc > gTethysLang.fontPrintableHi)
     {
         if (uc < 8 || uc > 31)
         {
             return kTethysAtlasBlankIdx;
         }
-        return static_cast<s32>(uc) + kTethysEuroFontCtrlBias;
+        return static_cast<s32>(uc) + gTethysLang.fontCtrlBias;
     }
     return static_cast<s32>(uc) - 31;
 }
@@ -327,16 +320,16 @@ static s32 Tethys_AtlasIndex(u8 uc)
 // carries chars 8..19, so e.g. kAO_Or ("\x14") on an LCD screen lands here).
 extern "C" volatile u32 Tethys_gFontAtlasClamps = 0;
 
-// The two tables have DIFFERENT lengths (169 vs 157) and FontContext cannot
-// grow a count field (LCDScreen/LCDStatusBoard/GasCountDown/MainMenu all have
-// ALIVE_ASSERT_SIZEOF over it), so the length is re-derived from the resource
-// id that selected the table in LoadFontType_41C040.  An unchecked index into
-// a const array on SH-2 reads arbitrary .rodata -> arbitrary VRAM rects.
+// The two tables have DIFFERENT lengths (169 vs 157 on the Euro sheets) and
+// FontContext cannot grow a count field (LCDScreen/LCDStatusBoard/GasCountDown/
+// MainMenu all have ALIVE_ASSERT_SIZEOF over it), so the length is re-derived
+// from the resource id that selected the table in LoadFontType_41C040.  It is
+// the block's COUNT, not the array's capacity: the arrays are sized for the
+// longest edition and the entries past the count are zero.  An unchecked index
+// on SH-2 reads whatever follows -> arbitrary VRAM rects.
 static s32 Tethys_AtlasIndexChecked(const FontContext* pCtx, s32 idx)
 {
-    const s32 count = (pCtx->field_C_resource_id == 1)
-                          ? static_cast<s32>(ALIVE_COUNTOF(kTethysFont1AtlasEuro))
-                          : static_cast<s32>(ALIVE_COUNTOF(kTethysFont2AtlasEuro));
+    const s32 count = (pCtx->field_C_resource_id == 1) ? gTethysLang.font1Count : gTethysLang.font2Count;
     if (idx < 0 || idx >= count)
     {
         Tethys_gFontAtlasClamps = Tethys_gFontAtlasClamps + 1;
@@ -412,9 +405,10 @@ void FontContext::LoadFontType_41C040(s16 resourceID)
     {
         case 1:
 #ifdef TETHYS_SATURN
-            // SATURN (S8): localized sheet -> localized table (see the
-            // tethys_euro_atlas.inc banner). field_C_resource_id, set above,
-            // is what Tethys_AtlasIndexChecked re-derives the length from.
+            // SATURN (S8): localized sheet -> the table of the disc's edition
+            // (gTethysLang.font1, see the banner above). field_C_resource_id,
+            // set above, is what Tethys_AtlasIndexChecked re-derives the
+            // length from.
             field_8_atlas_array = kTethysFont1AtlasEuro;
 #else
             field_8_atlas_array = sFont1Atlas_4C56E8;

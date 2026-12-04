@@ -9,11 +9,18 @@
 #include "SaveGame.hpp"
 #include "MusicController.hpp"
 #include "ResourceManager.hpp"
+#ifdef TETHYS_SATURN
+#include "CameraSwapper.hpp"  // SATURN 478.ao.3: sNumCamSwappers_507668, the quicksave's guard
+#include "PauseMenu.hpp"      // SATURN 478.ao.3: pPauseMenu_5080E0, no quicksave while paused
+#include "PlatformBase.hpp"   // SATURN 478.ao.3: off a lift before a quicksave load
+#include "ThrowableArray.hpp" // SATURN 478.ao.3: the rocks in hand across a quicksave load
+#endif
 
 namespace AO {
 
 #ifdef TETHYS_SATURN
 extern u32 Tethys_gSaveBufferSeeded; // SATURN (302.ao.1): defined in Game.cpp
+void Tethys_AbeCheckpointHere();     // SATURN 478.ao.3: Abe.cpp, START + Y
 #endif
 
 ALIVE_VAR_EXTERN(s32, sGasTimer_507700);
@@ -38,8 +45,10 @@ extern "C" volatile u32 Tethys_gSaveBlobLen = 0;
 // ao261.21: four slots (src/save_saturn.cxx).  Write picks the slot itself
 // (first free, else oldest) and stores `title` on the device; read takes the
 // slot index the load menu round-tripped through the filename.
-extern "C" s32 Tethys_SaveWrite(const u8* data, s32 len, const char* title);
-extern "C" s32 Tethys_SaveRead(s32 slot, u8* out, s32 maxlen);
+// 478.ao.3: two parts, the checkpoint and the instant (save_saturn.cxx kVersion);
+// renamed with the new arguments, so the old signature cannot link.
+extern "C" s32 Tethys_SaveWriteParts(const u8* d0, s32 n0, const u8* d1, s32 n1, const char* title);
+extern "C" s32 Tethys_SaveReadParts(s32 slot, u8* outLand, s32 maxLand, u8* outCheck, s32 maxCheck, s32* pCheck);
 #endif
 
 EXPORT void Kill_Objects_451720()
@@ -219,6 +228,125 @@ void CC SaveGame::Tethys_SeedIfNeeded()
     {
         Tethys_gSaveBufferSeeded = 1;
         Tethys_SeedSaveBuffer();
+    }
+}
+
+// SATURN 478.ao.3: THE INSTANT AND THE QUICKSAVE (Romain, 2026-11-04: "ajoute
+// les changements de sauvegarde (quicksave et sauvegarde d'instant) a
+// oddysee"), Exoddus's model (478.ae.2-3) in AO's terms. It reverses 449.ao.6
+// ("la sauvegarde = le dernier point de controle"), at the owner's request.
+// AO saves no object: a moment is Abe (place, items, Shrykull, Elum's state),
+// the counters, the switches and the TLV flags (who is gone for good,
+// Map::SaveBlyData_446900). Whoever is still alive comes back where the level
+// placed him, as after any AO load.
+//   A moment is taken only when it loads back as itself: Abe controlled (a
+// possessed Slig's camera is not Abe's screen, 449.ao.3's "Abe apparait en
+// dehors de l'ecran"; on Elum, the load does not put him back in the saddle),
+// alive, standing on a floor (the load raycasts +-60 around the saved y,
+// Motion_62_LoadedSaveSpawn), not on a lift (a lift comes back at its TLV, not
+// where it carried him), in no death, respawn, well, handstone, shot, chant,
+// door or Shrykull motion, and not during a screen change.
+static bool Tethys_HeroSettled()
+{
+    Abe* const pHero = sActiveHero_507678;
+    if (!pHero || gAttract_507698 || sControlledCharacter_50767C != pHero
+        || gMap_507BA8.field_0_current_level == LevelIds::eMenu_0
+        || gMap_507BA8.field_0_current_level == LevelIds::eCredits_10
+        || sNumCamSwappers_507668 > 0
+        || pHero->field_6_flags.Get(BaseGameObject::eDead_Bit3)
+        || pHero->field_100_health <= FP_FromInteger(0)
+        || pHero->field_10A_flags.Get(Flags_10A::e10A_Bit5_Electrocuted))
+    {
+        return false;
+    }
+    const s32 m = pHero->field_FC_current_motion;
+    if ((m >= eAbeMotions::Motion_59_DeathDropFall_42CBE0 && m <= eAbeMotions::Motion_62_LoadedSaveSpawn_45ADD0)
+        || (m >= eAbeMotions::Motion_74_JumpIntoWell_430EC0 && m <= eAbeMotions::Motion_86_FallLandDie_42EDD0)
+        || m == eAbeMotions::Motion_88_HandstoneBegin_430590 || m == eAbeMotions::Motion_89_HandstoneEnd_430E80
+        || m == eAbeMotions::Motion_147_ShotRolling_4295C0 || m == eAbeMotions::Motion_148_Shot_4296A0
+        || m == eAbeMotions::Motion_150_Chant_42FD50 || m == eAbeMotions::Motion_151_ChantEnd_430530
+        || m == eAbeMotions::Motion_156_DoorEnter_42D370 || m == eAbeMotions::Motion_157_DoorExit_42D780
+        || m == eAbeMotions::Motion_162_ToShrykull_42F410 || m == eAbeMotions::Motion_163_ShrykullEnd_42F520
+        || m == eAbeMotions::Motion_164_PoisonGasDeath_42A120)
+    {
+        return false;
+    }
+    return true;
+}
+
+bool SaveGame::Tethys_InstantOk()
+{
+    return Tethys_HeroSettled() && sActiveHero_507678->field_F4_pLine && !sActiveHero_507678->field_F8_pLiftPoint;
+}
+
+// 1 = START + Y, 2 = START + Z: one per press, served (or dropped by the guards)
+// by the next Game_Loop.
+static s32 sTethysQuikAsk = 0;
+
+// SATURN 478.ao.3: THE PC'S F5 / F6 OF EXODDUS, on the pad of both games: START
+// + Y and START + Z (src/sys_saturn.cxx SaturnPadToAEInput), on the press. Only
+// in a game, not paused (the pause runs its own loop, and would otherwise serve
+// the press on the way out), not in an attract demo.
+extern "C" void Tethys_QuikSaveAsk(s32 bLoad)
+{
+    if (!sActiveHero_507678 || gAttract_507698 || (pPauseMenu_5080E0 && pPauseMenu_5080E0->field_11C)
+        || gMap_507BA8.field_0_current_level == LevelIds::eMenu_0)
+    {
+        return;
+    }
+    sTethysQuikAsk = bLoad ? 2 : 1;
+}
+
+// Game_Loop, after the objects' updates and the seed, where the debug boot
+// spawn makes the same LoadFromMemory_459970 (Game.cpp).
+//   START + Y: a ContinuePoint on the spot (Abe.cpp Tethys_AbeCheckpointHere):
+// gSaveBuffer_505668 becomes this moment, so a death comes back HERE, as
+// Exoddus's quiksave; the next ContinuePoint replaces it.
+//   START + Z: back to gSaveBuffer_505668 at once, the last checkpoint or
+// quicksave, through the load AO's menu makes (LoadFromMemory_459970 with the
+// objects killed, then Motion_62_LoadedSaveSpawn), not a death.
+void CC SaveGame::Tethys_QuikSaveServe()
+{
+    const s32 ask = sTethysQuikAsk;
+    sTethysQuikAsk = 0;
+    if (!ask || !Tethys_gSaveBufferSeeded)
+    {
+        return; // nothing asked, or no checkpoint of THIS game yet (the seed comes first)
+    }
+    if (ask == 1)
+    {
+        if (Tethys_InstantOk())
+        {
+            Tethys_AbeCheckpointHere();
+        }
+        return;
+    }
+    if (!Tethys_HeroSettled())
+    {
+        return;
+    }
+    Abe* const pHero = sActiveHero_507678;
+    // As Motion_61_Respawn_42CD20 does before its own LoadFromMemory_459970 (Abe.cpp):
+    // off the lift, and the rocks in hand given back, since the load hands the
+    // saved count to the throwable array (Motion_62_LoadedSaveSpawn adds it).
+    if (pHero->field_F8_pLiftPoint && pHero->field_F8_pLiftPoint->field_6_flags.Get(BaseGameObject::eDrawable_Bit4))
+    {
+        pHero->field_F8_pLiftPoint->VRemove_451680(pHero);
+        pHero->field_F8_pLiftPoint->field_C_refCount--;
+        pHero->field_F8_pLiftPoint = nullptr;
+    }
+    if (pHero->field_19C_throwable_count != 0 && gpThrowableArray_50E26C)
+    {
+        gpThrowableArray_50E26C->Remove_4540D0(pHero->field_19C_throwable_count);
+    }
+    pHero->field_19C_throwable_count = 0;
+    LoadFromMemory_459970(&gSaveBuffer_505668, 1);
+    // An array that outlived the kill keeps the old path's rock type, and
+    // Motion_62 loads the saved one only into a new array: load it here, as
+    // Motion_61 does.
+    if (pHero->field_19C_throwable_count && gpThrowableArray_50E26C)
+    {
+        LoadRockTypes_454370(gSaveBuffer_505668.field_234_current_level, gSaveBuffer_505668.field_236_current_path);
     }
 }
 #endif
@@ -561,6 +689,11 @@ s16 CC SaveGame::LoadFromFile_459D30(const char_type* name)
     // slot index and this is the one channel that can carry it.  Anything that
     // does not start with a digit is a save from before this format: fall back
     // to slot 0, which is where the old single-slot writer put it.
+    //   478.ao.3: a slot of two parts puts the INSTANT here, in gSaveBuffer_500A18,
+    // and its CHECKPOINT straight into gSaveBuffer_505668, the buffer a death
+    // reloads (tethysCheck = its length). Both are CRC-checked before either is
+    // written; the load menu is the only caller, with no game running.
+    s32 tethysCheck = 0;
     {
         s32 slot = 0;
         if (name && name[0] >= '1' && name[0] <= '9')
@@ -569,7 +702,10 @@ s16 CC SaveGame::LoadFromFile_459D30(const char_type* name)
         }
         u8* pDev = reinterpret_cast<u8*>(&gSaveBuffer_500A18);
         memset(&gSaveBuffer_500A18, 0, sizeof(SaveData));
-        if (Tethys_SaveRead(slot, pDev + 0x200, sizeof(SaveData) - 0x200) <= 0)
+        if (Tethys_SaveReadParts(slot, pDev + 0x200, sizeof(SaveData) - 0x200,
+                                 reinterpret_cast<u8*>(&gSaveBuffer_505668) + 0x200, sizeof(SaveData) - 0x200,
+                                 &tethysCheck)
+            <= 0)
         {
             return 0;
         }
@@ -592,16 +728,39 @@ s16 CC SaveGame::LoadFromFile_459D30(const char_type* name)
     auto hashVal = Hash(&gSaveBuffer_500A18);
     if (hashVal == gSaveBuffer_500A18.field_200_hashValue)
     {
-        gSaveBuffer_505668 = gSaveBuffer_500A18;
 #ifdef TETHYS_SATURN
-        // SATURN 449.ao.7: the slots ao261.23 to 449.ao.5 wrote before their
-        // game's first checkpoint (the live moment, after a level select
-        // typically) carry saved path and camera -1, which the three stores
-        // below copy into the restart screen: the next death asked for path -1.
-        // The seed's repair, before LoadFromMemory hands the fields to Abe.
-        Tethys_RestartAtSpot(gSaveBuffer_505668);
-#endif
+        if (tethysCheck > 0)
+        {
+            // SATURN 478.ao.3: TWO PARTS. The checkpoint is already in
+            // gSaveBuffer_505668 and stays there: a death after this load goes
+            // back to it, as it would have without the save. Its restart point
+            // (zone, saved level, path, camera, scale, ring) is copied into the
+            // instant, so the fields LoadFromMemory hands Abe name the checkpoint
+            // the death will reload, and nothing older.
+            if (Hash(&gSaveBuffer_505668) != gSaveBuffer_505668.field_200_hashValue)
+            {
+                return 0;
+            }
+            Tethys_RestartAtSpot(gSaveBuffer_505668);
+            memcpy(&gSaveBuffer_500A18.field_204_zone_number, &gSaveBuffer_505668.field_204_zone_number,
+                   offsetof(SaveData, field_224_xpos) - offsetof(SaveData, field_204_zone_number));
+            LoadFromMemory_459970(&gSaveBuffer_500A18, 1);
+        }
+        else
+        {
+            gSaveBuffer_505668 = gSaveBuffer_500A18;
+            // SATURN 449.ao.7: the slots ao261.23 to 449.ao.5 wrote before their
+            // game's first checkpoint (the live moment, after a level select
+            // typically) carry saved path and camera -1, which the three stores
+            // below copy into the restart screen: the next death asked for path -1.
+            // The seed's repair, before LoadFromMemory hands the fields to Abe.
+            Tethys_RestartAtSpot(gSaveBuffer_505668);
+            LoadFromMemory_459970(&gSaveBuffer_505668, 1);
+        }
+#else
+        gSaveBuffer_505668 = gSaveBuffer_500A18;
         LoadFromMemory_459970(&gSaveBuffer_505668, 1);
+#endif
         gSaveBuffer_505668.field_238_current_camera = gSaveBuffer_505668.field_216_saved_camera;
         Input().SetCurrentController(InputObject::PadIndex::First);
         gSaveBuffer_505668.field_234_current_level = gSaveBuffer_505668.field_212_saved_level;
@@ -680,13 +839,33 @@ Bool32 CC SaveGame::SaveToFile_45A110(const char_type* name)
         // slot that never loads again. Every byte past the last non-zero one
         // reads back as zero (LoadFromFile clears the struct first), so the
         // struct and its hash come back identical.
+        //   SATURN 478.ao.3: AND THE INSTANT BESIDE IT (Romain, 2026-11-04,
+        // SaveGame::Tethys_InstantOk above). The checkpoint stays part 0, as
+        // above; when this moment loads back as itself, SaveToMemory takes it
+        // into gSaveBuffer_500A18 (the load's own staging buffer, idle in a game)
+        // as part 1, where a load puts the player; the death buffer and Abe's
+        // restart fields are not touched. The title names what a load does
+        // (PauseMenu.cpp, the same test), so ao261.23's divergence cannot
+        // return: the instant is stored exactly when the title names it.
         const u8* pDev = reinterpret_cast<const u8*>(&gSaveBuffer_505668) + 0x200;
         s32 len = static_cast<s32>(sizeof(SaveData)) - 0x200;
         while (len > 176 && pDev[len - 1] == 0)
         {
             len--;
         }
-        return Tethys_SaveWrite(pDev, len, name) ? 1 : 0;
+        const u8* pNow = nullptr;
+        s32 nowLen = 0;
+        if (Tethys_InstantOk())
+        {
+            SaveToMemory_459490(&gSaveBuffer_500A18);
+            pNow = reinterpret_cast<const u8*>(&gSaveBuffer_500A18) + 0x200;
+            nowLen = static_cast<s32>(sizeof(SaveData)) - 0x200;
+            while (nowLen > 176 && pNow[nowLen - 1] == 0)
+            {
+                nowLen--;
+            }
+        }
+        return Tethys_SaveWriteParts(pDev, len, pNow, nowLen, name) ? 1 : 0;
     }
 #else
     const auto file = fopen(buffer, "wb");

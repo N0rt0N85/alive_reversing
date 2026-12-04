@@ -14,6 +14,15 @@
 #include "Function.hpp"
 #include "PathDataExtensions.hpp"
 
+#ifdef TETHYS_SATURN
+// SATURN (AO 448.ao.8): the boards say "(B)" (tools/ae/ae_buttons.py), so physical
+// B closes them whatever the remap.
+extern "C" s32 Tethys_PadBHeld(void); // src/sys_saturn.cxx
+#define TETHYS_BOARD_EXIT() (sInputObject_5BD4E0.isHeld(InputCommands::Enum::eUnPause_OrConfirm) || sInputObject_5BD4E0.isHeld(InputCommands::Enum::eBack) || Tethys_PadBHeld())
+#else
+#define TETHYS_BOARD_EXIT() (sInputObject_5BD4E0.isHeld(InputCommands::Enum::eUnPause_OrConfirm) || sInputObject_5BD4E0.isHeld(InputCommands::Enum::eBack))
+#endif
+
 ALIVE_VAR(1, 0x5C1BC6, s16, sFeeco_Restart_KilledMudCount_5C1BC6, 0);
 ALIVE_VAR(1, 0x5C1BC8, s16, sFeecoRestart_SavedMudCount_5C1BC8, 0);
 
@@ -208,7 +217,7 @@ void GameEnderController::vUpdate_43B920()
         break;
 
         case GameEnderController_States::eBadEnding_3:
-            if (sInputObject_5BD4E0.isHeld(InputCommands::Enum::eUnPause_OrConfirm) || sInputObject_5BD4E0.isHeld(InputCommands::Enum::eBack))
+            if (TETHYS_BOARD_EXIT())
             {
                 gMap_5C3030.SetActiveCam_480D30(LevelIds::eFeeCoDepot_5, 1, 1, CameraSwapEffects::eInstantChange_0, 0, 0);
                 field_24_state = GameEnderController_States::eFinish_2;
@@ -216,7 +225,7 @@ void GameEnderController::vUpdate_43B920()
             break;
 
         case GameEnderController_States::eGoodEnding_4:
-            if (sInputObject_5BD4E0.isHeld(InputCommands::Enum::eUnPause_OrConfirm) || sInputObject_5BD4E0.isHeld(InputCommands::Enum::eBack))
+            if (TETHYS_BOARD_EXIT())
             {
                 gMap_5C3030.SetActiveCam_480D30(LevelIds::eCredits_16, 1, 1, CameraSwapEffects::eInstantChange_0, 0, 0);
                 field_24_state = GameEnderController_States::eFinish_2;
@@ -224,7 +233,7 @@ void GameEnderController::vUpdate_43B920()
             break;
 
         case GameEnderController_States::eAngelicEnding_5:
-            if (sInputObject_5BD4E0.isHeld(InputCommands::Enum::eUnPause_OrConfirm) || sInputObject_5BD4E0.isHeld(InputCommands::Enum::eBack))
+            if (TETHYS_BOARD_EXIT())
             {
                 gMap_5C3030.SetActiveCam_480D30(LevelIds::eBrewery_Ender_10, 1, 20, CameraSwapEffects::eInstantChange_0, 0, 0);
                 field_24_state = GameEnderController_States::eAngelicEndingCredits_6;
@@ -232,7 +241,7 @@ void GameEnderController::vUpdate_43B920()
             break;
 
         case GameEnderController_States::eAngelicEndingCredits_6:
-            if (sInputObject_5BD4E0.isHeld(InputCommands::Enum::eUnPause_OrConfirm) || sInputObject_5BD4E0.isHeld(InputCommands::Enum::eBack))
+            if (TETHYS_BOARD_EXIT())
             {
                 gMap_5C3030.SetActiveCam_480D30(LevelIds::eCredits_16, 2, 1, CameraSwapEffects::eInstantChange_0, 0, 0);
                 gMap_5C3030.field_CE_free_all_anim_and_palts = TRUE;

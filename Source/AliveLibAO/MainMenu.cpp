@@ -20,6 +20,7 @@
 #include "PsxDisplay.hpp"
 #include "CreditsController.hpp"
 #include "LvlArchive.hpp"
+#include "TethysLang.hpp" // SATURN 478.ao.5: the menu text and button tables of the disc's edition
 #include "SaveGame.hpp"
 #include "Midi.hpp"
 #include "Sound.hpp"
@@ -34,27 +35,18 @@ const AnimId buttonAnimIds_4BB1B8[4] = {
     AnimId::MenuHighlight_Triangle,
     AnimId::None};
 
-// SATURN: 425.ao.2 -- the localized menu tables; the full rationale is in the
-// banner at the top of PauseMenu.cpp.  Only the remap page's eight action names
-// come from the .inc here.  The four loose lines below are NOT in any of the
-// nine tables menutext.py lifts, so they are the only menu strings in this port
-// that Oddworld did not write -- flagged as such rather than passed off as
-// official.  Accents are octal escapes: this file is UTF-8 and a raw byte would
-// reach the atlas as two and draw two blanks.
-#if defined(TETHYS_SATURN) && !defined(TETHYS_LANG_EN) && defined(TETHYS_LANG_ES) && __has_include("tethys_menu_es.inc")
-    #include "tethys_menu_es.inc"
-    #define TETHYS_MENU_L10N 1
-    #define TETHYS_MM_PRESS_BUTTON "Pulsa un bot\242n"
-    #define TETHYS_MM_FOR_FMT      "para %s"
-    #define TETHYS_MM_OR_START     "o Start para cancelar"
-    #define TETHYS_MM_LOAD_ERROR   "Error al leer la partida"
-#elif defined(TETHYS_SATURN) && !defined(TETHYS_LANG_EN) && !defined(TETHYS_LANG_ES) && __has_include("tethys_menu_fr.inc")
-    #include "tethys_menu_fr.inc"
-    #define TETHYS_MENU_L10N 1
-    #define TETHYS_MM_PRESS_BUTTON "Appuyez sur un bouton"
-    #define TETHYS_MM_FOR_FMT      "pour %s"
-    #define TETHYS_MM_OR_START     "ou Start pour annuler"
-    #define TETHYS_MM_LOAD_ERROR   "Erreur de lecture de la sauvegarde"
+// SATURN (478.ao.5): the menu's localized text is in the language block
+// (TethysLang.hpp; the rationale of localizing it at all is the 425.ao.2 banner
+// at the top of PauseMenu.cpp).  This file reads from it the remap page's eight
+// action names, the two button tables of the motions and gamespeak pages, and
+// the four loose lines below.  Those four are NOT in any table of the game's
+// executables: they are the only menu strings of this file that Oddworld did
+// not write, and tools/langblock.py carries them as ours (OURS), per language.
+#ifdef TETHYS_SATURN
+    #define TETHYS_MM_PRESS_BUTTON (gTethysLang.text[kTethysLangText_MmPressButton])
+    #define TETHYS_MM_FOR_FMT      (gTethysLang.text[kTethysLangText_MmForFmt])
+    #define TETHYS_MM_OR_START     (gTethysLang.text[kTethysLangText_MmOrStart])
+    #define TETHYS_MM_LOAD_ERROR   (gTethysLang.text[kTethysLangText_MmLoadError])
 #else
     #define TETHYS_MM_PRESS_BUTTON "Press button to use"
     #define TETHYS_MM_FOR_FMT      "for %s"
@@ -260,62 +252,20 @@ const Menu_Element sBtnArray_Options_4D0400[2] = {{145, 204, InputCommands::eUnP
 // Entries 0/1/9/10 are byte-identical across FR, ES and US, so the sound-options
 // page (:2716) and the page-link rows (:3997), which borrow them, cannot move.
 //
-// THE ARMS ARE KEYED TO THE ART ON THE DISC, NOT TO THE TEXT LANGUAGE.  The ES
-// arm is correct only because the ES pass swaps cd/lang_es/S1.LVL into cd/data
-// before its link; that level list is "what EXISTS rather than what is required"
-// and build.ps1 warns when a level is missing, in which case the Spanish binary
-// would carry Spanish coordinates over FRENCH art -- this defect, from the other
-// side.  Likewise TETHYS_LANG_EN keeps the US numbers, which is right only if
-// assets/pc is an English install (build.ps1's own assumption).
+// THE TABLE IS KEYED TO THE ART ON THE DISC, NOT TO THE TEXT LANGUAGE: the
+// coordinates only fit the S1.LVL of the edition they were read from.
 //
-// Not fixed here, same defect class, next thing he will see: the GameSpeak table
-// below is also US data and the FRENCH exe differs by up to 19 Saturn px on
-// "hello" and 12 on "laugh" -- and that page also REORDERS its first two rows'
-// command column, so its coordinates cannot be swapped without swapping the
-// commands with them.  Separate change, separately verified against S1P01C37.CAM.
-#if defined(TETHYS_LANG_EN)
-const Menu_Element sBtnArray_AbeMotionsMenuButtons_4D0418[11] = {
-    {144, 205, InputCommands::eUnPause_OrConfirm},
-    {288, 203, InputCommands::eBack},
-    {112, 87, InputCommands::eCrouchOrRoll},       // Crouch
-    {283, 87, InputCommands::eRun},                // Run
-    {89, 118, InputCommands::eRun},                // Run jump: run
-    {124, 118, InputCommands::eHop},               // Run jump: jump
-    {293, 119, InputCommands::eSneak},             // Sneak
-    {264, 151, InputCommands::eThrowItem},         // Throw
-    {273, 183, InputCommands::eDoAction},          // Action
-    {115, 216, InputCommands::eUnPause_OrConfirm}, // Go to Gamespeak page
-    {307, 203, InputCommands::eBack},              // Exit
-};
-#elif defined(TETHYS_LANG_ES)
-const Menu_Element sBtnArray_AbeMotionsMenuButtons_4D0418[11] = {
-    {144, 205, InputCommands::eUnPause_OrConfirm},
-    {288, 203, InputCommands::eBack},
-    {98, 87, InputCommands::eCrouchOrRoll},        // Crouch      (US 112)
-    {294, 87, InputCommands::eRun},                // Run         (US 283)
-    {89, 118, InputCommands::eRun},                // Run jump: run
-    {118, 118, InputCommands::eHop},               // Run jump: jump (US 124)
-    {293, 119, InputCommands::eSneak},             // Sneak
-    {264, 151, InputCommands::eThrowItem},         // Throw
-    {273, 183, InputCommands::eDoAction},          // Action
-    {115, 216, InputCommands::eUnPause_OrConfirm}, // Go to Gamespeak page
-    {307, 203, InputCommands::eBack},              // Exit
-};
-#else // the FRENCH disc -- the default build
-const Menu_Element sBtnArray_AbeMotionsMenuButtons_4D0418[11] = {
-    {144, 205, InputCommands::eUnPause_OrConfirm},
-    {288, 203, InputCommands::eBack},
-    {107, 87, InputCommands::eCrouchOrRoll},       // Crouch  US 112: B  +5.0 px -> +1.0
-    {286, 87, InputCommands::eRun},                // Run     US 283: X  -2.5    -> -0.5
-    {85, 118, InputCommands::eRun},                // RJ run  US  89: X  +4.5    -> +1.5
-    {120, 118, InputCommands::eHop},               // RJ hop  US 124: Y  +5.0    -> +2.0
-    {307, 119, InputCommands::eSneak},             // Sneak   US 293: Z -11.5    ->  0.0
-    {264, 150, InputCommands::eThrowItem},         // Throw   y 151 -> 150
-    {267, 183, InputCommands::eDoAction},          // Action  US 273: A  +5.5    -> -0.5
-    {115, 216, InputCommands::eUnPause_OrConfirm}, // Go to Gamespeak page
-    {307, 203, InputCommands::eBack},              // Exit
-};
-#endif
+// SATURN (478.ao.5): THE TABLE IS IN THE LANGUAGE BLOCK.  This file carried it
+// three times, one arm per TETHYS_LANG_*, each typed in by hand from the
+// executable.  It is now gTethysLang.motions (TethysLang.hpp), read out of the
+// executable of the disc's edition by tools/langblock.py (buttons_from_exe),
+// which decodes the command column by the rule written above and refuses a
+// result that is not what the three arms held (KNOWN_BUTTONS there keeps their
+// values, with the per-row measurements of 383.ao.1 in this file's history).
+// For the record, the rows that differ from the US table: French 2 (x 107),
+// 3 (286), 4 (85), 5 (120), 6 (307), 7 (y 150) and 8 (267); Spanish 2 (x 98),
+// 3 (294) and 5 (118).
+#define sBtnArray_AbeMotionsMenuButtons_4D0418 gTethysLang.motions
 #else
 const Menu_Element sBtnArray_AbeMotionsMenuButtons_4D0418[11] = {
     {144, 205, InputCommands::eUnPause_OrConfirm},
@@ -372,123 +322,16 @@ const Menu_Element sBtnArray_AbeMotionsMenuButtons_4D0418[11] = {
 // SIFFLER 2 were printing the confirm key (A) where the key is crouch (B).
 // Do NOT "fix" entry 0 to match: it is a nav row, and that would break the
 // MOUVEMENTS prompt.
-#if defined(TETHYS_LANG_EN)
-const Menu_Element sBtnArray_AbeGamespeakMenuButtons_4D04A0[33] = {
-    {115, 216, InputCommands::eUnPause_OrConfirm}, // Back to Abe Motions
-    {307, 203, InputCommands::eBack},              // Exit
-    {90, 53, InputCommands::eLeftGamespeak},       // Chant first button
-    {125, 53, InputCommands::eRightGameSpeak},     // Chant second button
-    {81, 80, InputCommands::eLeftGamespeak},       // Hello shoulder button
-    {125, 80, InputCommands::eHop},                // Hello action button
-    {79, 112, InputCommands::eLeftGamespeak},      // Angry shoulder button
-    {122, 112, InputCommands::eThrowItem},         // Angry action button
-    {78, 147, InputCommands::eLeftGamespeak},      // Wait shoulder button
-    {119, 147, InputCommands::eCrouchOrRoll},      // Wait action button
-    {82, 180, InputCommands::eLeftGamespeak},      // Follow me shoulder button
-    {120, 180, InputCommands::eDoAction},          // Follow me action button
-    {258, 62, InputCommands::eRightGameSpeak},     // Whistle 1 shoulder button
-    {295, 62, InputCommands::eHop},                // Whistle 1 action button
-    {253, 98, InputCommands::eRightGameSpeak},     // Fart shoulder button
-    {294, 98, InputCommands::eThrowItem},          // Fart action button
-    {267, 139, InputCommands::eRightGameSpeak},    // Whistle 2 shoulder button
-    {307, 139, InputCommands::eCrouchOrRoll},      // Whistle 2 action button
-    {259, 178, InputCommands::eRightGameSpeak},    // Laugh shoulder button
-    {296, 178, InputCommands::eDoAction},          // Laugh action button
-    // ---- camera 3, the MAIN-MENU gamespeak page, from here down ----
-    {308, 205, InputCommands::eBack},              // Exit
-    {96, 32, InputCommands::eLeftGamespeak},       // left panel "hold and press"
-    {305, 32, InputCommands::eRightGameSpeak},     // right panel "hold and press"
-    {157, 29, InputCommands::eLeftGamespeak},      // Chant left
-    {205, 29, InputCommands::eRightGameSpeak},     // Chant right
-    {38, 81, InputCommands::eHop},                 // Hello
-    {42, 118, InputCommands::eThrowItem},          // Angry
-    {49, 151, InputCommands::eCrouchOrRoll},       // Wait      (was eUnPause_OrConfirm)
-    {65, 190, InputCommands::eDoAction},           // Follow me
-    {322, 82, InputCommands::eHop},                // Whistle 1
-    {307, 117, InputCommands::eThrowItem},         // Fart
-    {301, 146, InputCommands::eCrouchOrRoll},      // Whistle 2 (was eUnPause_OrConfirm)
-    {278, 184, InputCommands::eDoAction},          // Laugh
-};
-#elif defined(TETHYS_LANG_ES)
-// Byte-identical to the US arm apart from entries 27/31 (the decode fix
-// above): all 33 ES entries match RELIVE's values, verified against
-// assets/pc_es/AbeWin.exe at file 0x000CF3A8.
-const Menu_Element sBtnArray_AbeGamespeakMenuButtons_4D04A0[33] = {
-    {115, 216, InputCommands::eUnPause_OrConfirm}, // Back to Abe Motions
-    {307, 203, InputCommands::eBack},              // Exit
-    {90, 53, InputCommands::eLeftGamespeak},       // Chant first button
-    {125, 53, InputCommands::eRightGameSpeak},     // Chant second button
-    {81, 80, InputCommands::eLeftGamespeak},       // Hello shoulder button
-    {125, 80, InputCommands::eHop},                // Hello action button
-    {79, 112, InputCommands::eLeftGamespeak},      // Angry shoulder button
-    {122, 112, InputCommands::eThrowItem},         // Angry action button
-    {78, 147, InputCommands::eLeftGamespeak},      // Wait shoulder button
-    {119, 147, InputCommands::eCrouchOrRoll},      // Wait action button
-    {82, 180, InputCommands::eLeftGamespeak},      // Follow me shoulder button
-    {120, 180, InputCommands::eDoAction},          // Follow me action button
-    {258, 62, InputCommands::eRightGameSpeak},     // Whistle 1 shoulder button
-    {295, 62, InputCommands::eHop},                // Whistle 1 action button
-    {253, 98, InputCommands::eRightGameSpeak},     // Fart shoulder button
-    {294, 98, InputCommands::eThrowItem},          // Fart action button
-    {267, 139, InputCommands::eRightGameSpeak},    // Whistle 2 shoulder button
-    {307, 139, InputCommands::eCrouchOrRoll},      // Whistle 2 action button
-    {259, 178, InputCommands::eRightGameSpeak},    // Laugh shoulder button
-    {296, 178, InputCommands::eDoAction},          // Laugh action button
-    // ---- camera 3, the MAIN-MENU gamespeak page, from here down ----
-    {308, 205, InputCommands::eBack},              // Exit
-    {96, 32, InputCommands::eLeftGamespeak},       // left panel "hold and press"
-    {305, 32, InputCommands::eRightGameSpeak},     // right panel "hold and press"
-    {157, 29, InputCommands::eLeftGamespeak},      // Chant left
-    {205, 29, InputCommands::eRightGameSpeak},     // Chant right
-    {38, 81, InputCommands::eHop},                 // Hello
-    {42, 118, InputCommands::eThrowItem},          // Angry
-    {49, 151, InputCommands::eCrouchOrRoll},       // Wait      (was eUnPause_OrConfirm)
-    {65, 190, InputCommands::eDoAction},           // Follow me
-    {322, 82, InputCommands::eHop},                // Whistle 1
-    {307, 117, InputCommands::eThrowItem},         // Fart
-    {301, 146, InputCommands::eCrouchOrRoll},      // Whistle 2 (was eUnPause_OrConfirm)
-    {278, 184, InputCommands::eDoAction},          // Laugh
-};
-#else // the FRENCH disc -- the default build
-const Menu_Element sBtnArray_AbeGamespeakMenuButtons_4D04A0[33] = {
-    {115, 216, InputCommands::eUnPause_OrConfirm}, // MOUVEMENTS DE ABE
-    {307, 203, InputCommands::eBack},              // QUITTER
-    // FR row 1 is SALUT, not the chant (US carried 90/125 with speak2 here)
-    {88, 53, InputCommands::eLeftGamespeak},       // SALUT shoulder    US  90
-    {123, 53, InputCommands::eHop},                // SALUT action      US 125, speak2 -> hop
-    // FR row 2 is ENVOUTER, the chant (US carried 81/125 with hop here)
-    {64, 79, InputCommands::eLeftGamespeak},       // ENVOUTER left     US  81    dX +15.2 -> +0.2
-    {103, 79, InputCommands::eRightGameSpeak},     // ENVOUTER right    US 125, hop -> speak2
-    {77, 112, InputCommands::eLeftGamespeak},      // COLERE shoulder   US  79
-    {120, 112, InputCommands::eThrowItem},         // COLERE action     US 122
-    {76, 147, InputCommands::eLeftGamespeak},      // ATTENDS shoulder  US  78
-    {117, 147, InputCommands::eCrouchOrRoll},      // ATTENDS action    US 119
-    {80, 180, InputCommands::eLeftGamespeak},      // SUIS-MOI shoulder US  82
-    {118, 180, InputCommands::eDoAction},          // SUIS-MOI action   US 120
-    {258, 62, InputCommands::eRightGameSpeak},     // SIFFLER 1         (FR == US)
-    {295, 62, InputCommands::eHop},
-    {253, 98, InputCommands::eRightGameSpeak},     // PETER             (FR == US)
-    {294, 98, InputCommands::eThrowItem},
-    {267, 139, InputCommands::eRightGameSpeak},    // SIFFLER 2         (FR == US)
-    {307, 139, InputCommands::eCrouchOrRoll},
-    {245, 177, InputCommands::eRightGameSpeak},    // RIRE shoulder     US 259/178  dX +13.8 -> +1.8
-    {284, 177, InputCommands::eDoAction},          // RIRE action       US 296/178  dX +13.2 -> +2.7
-    // ---- camera 3, the MAIN-MENU gamespeak page, from here down ----
-    {308, 205, InputCommands::eBack},              // QUITTER
-    {93, 31, InputCommands::eLeftGamespeak},       // panneau gauche    US  96/32
-    {302, 31, InputCommands::eRightGameSpeak},     // panneau droit     US 305/32
-    {157, 29, InputCommands::eLeftGamespeak},      // ENVOUTER gauche   (FR == US)
-    {205, 29, InputCommands::eRightGameSpeak},     // ENVOUTER droit    (FR == US)
-    {38, 81, InputCommands::eHop},                 // SALUT             (FR == US)
-    {42, 118, InputCommands::eThrowItem},          // COLERE            (FR == US)
-    {49, 151, InputCommands::eCrouchOrRoll},       // ATTENDS   was eUnPause_OrConfirm: printed A, key is B
-    {65, 190, InputCommands::eDoAction},           // SUIS-MOI          (FR == US)
-    {322, 81, InputCommands::eHop},                // SIFFLER 1         US y 82
-    {307, 116, InputCommands::eThrowItem},         // PETER             US y 117
-    {301, 145, InputCommands::eCrouchOrRoll},      // SIFFLER 2 was eUnPause_OrConfirm; US y 146
-    {278, 183, InputCommands::eDoAction},          // RIRE              US y 184
-};
-#endif
+//
+// SATURN (478.ao.5): THE TABLE IS IN THE LANGUAGE BLOCK, like the motions
+// table above: gTethysLang.gamespeakButtons, read out of the executable of the
+// disc's edition by tools/langblock.py.  Its decode rule is the one this
+// comment establishes (0x40 is confirm on row 0 and crouch on every other row,
+// which is the 27/31 correction; 0x09 and 0x06 are the two GameSpeak
+// shoulders), and it refuses a result that differs from what the three arms of
+// this file held.  The Spanish table is the US one; the French one differs on
+// rows 2 to 11, 18, 19, 21, 22 and 29 to 32.
+#define sBtnArray_AbeGamespeakMenuButtons_4D04A0 gTethysLang.gamespeakButtons
 #else
 const Menu_Element sBtnArray_AbeGamespeakMenuButtons_4D04A0[33] = {
     {115, 216, InputCommands::eUnPause_OrConfirm}, // Back to Abe Motions
@@ -3927,15 +3770,16 @@ const Menu_Button sRemapScreenButtons_4D0170[10] = {
     {302, 199, AnimId::MenuHighlight_Circle} // Exit
 };
 
-#ifdef TETHYS_MENU_L10N
+#ifdef TETHYS_SATURN
 // SATURN: 425.ao.2 -- the eight action names of the remap page, from the
-// localized executable (see the banner in PauseMenu.cpp).  They are also read
-// by the "for %s" line below.  Oddworld's own French says "Courrir" and "Pad de
-// loup"; both are kept exactly as shipped.
-const char_type* inputActions_4D0070[8] = {
-    kTethysMenuInputActions[0], kTethysMenuInputActions[1], kTethysMenuInputActions[2],
-    kTethysMenuInputActions[3], kTethysMenuInputActions[4], kTethysMenuInputActions[5],
-    kTethysMenuInputActions[6], kTethysMenuInputActions[7]};
+// localized executable (see the banner in PauseMenu.cpp); since 478.ao.5 in
+// the language block.  They are also read by the "for %s" line below.
+//   This comment used to say that Oddworld's own French "Courrir" and "Pad de
+// loup" were "both kept exactly as shipped".  That stopped being true on
+// 2026-09-25: tools/menutext.py FIXUPS corrects both (to "Courir" and "Pas de
+// loup"), on the owner's request, and the French disc has shown the corrected
+// words since.
+#define inputActions_4D0070 gTethysLang.inputActions
 #else
 const char_type* inputActions_4D0070[8] = {
     "Run", "Sneak", "Jump", "Speak 1", "Action", "Throw", "Crouch", "Speak 2"};

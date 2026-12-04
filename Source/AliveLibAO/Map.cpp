@@ -1934,10 +1934,27 @@ Camera* Map::Create_Camera_445BE0(s16 xpos, s16 ypos, s32 /*a4*/)
         {
             auto pTemp = field_48_stru_5[i];
             field_48_stru_5[i] = nullptr;
+#ifdef TETHYS_SATURN
+            // SATURN 478.ao.4: EVERY REUSE RE-DRIVES THE BACKGROUND, not only a
+            // respawn's. Tethys_OnScreenChange blanks the sprites at T0 of ANY
+            // screen change (renderer_saturn.cxx sSpritesBlanked), and only a
+            // background landing (Tethys_CamStreamEnd) brings them back; the
+            // bt817 block of GoTo_Camera_445050 re-streams a reused camera only
+            // when this bit is set, and the original set it for Motion_61_Respawn
+            // alone. START + Z onto the screen Abe stands on (Abe in
+            // Motion_62_LoadedSaveSpawn) reused the camera without it: the
+            // background and the music, the game running, Abe walking, and no
+            // sprite ever again (Romain, 2026-11-04; reproduced in Mednafen on
+            // 478.ao.3, R1P15C01). A HandStone's return to its own screen took the
+            // same road. Only that block reads the bit, and a reuse is always a
+            // reload of the current screen (this port keeps no neighbour cameras).
+            pTemp->field_30_flags |= 2u;
+#else
             if (sActiveHero_507678 && sActiveHero_507678->field_FC_current_motion == eAbeMotions::Motion_61_Respawn_42CD20)
             {
                 pTemp->field_30_flags |= 2u;
             }
+#endif
             return pTemp;
         }
     }
@@ -2560,8 +2577,11 @@ void Map::GoTo_Camera_445050()
     // don't reload bg" hint -- correct on PSX where VRAM persists, a bug here
     // where our VDP2 upload is a separate stage gated on bit0). Re-drive the
     // background Bits ONLY (no field_0_array re-push -> no dtor double-free).
-    // bit1 is set solely on respawn reuse, so boot and screen flips (fresh
-    // camera, bit0 cleared at :1673, bit1 never set) never enter here.
+    // 478.ao.4: bit1 is now set on EVERY reuse of the current camera
+    // (Create_Camera_445BE0: a respawn, a quicksave or HandStone return to the
+    // same screen; it was the respawn alone, which left START + Z's sprites
+    // blanked for good). Boot and screen flips still build a fresh camera (bit0
+    // cleared, bit1 never set) and never enter here.
     if (field_34_camera_array[0] && (field_34_camera_array[0]->field_30_flags & 2))
     {
         ResourceManager::Tethys_StreamCamFile(field_34_camera_array[0], true);

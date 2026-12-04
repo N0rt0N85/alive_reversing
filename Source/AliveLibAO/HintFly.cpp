@@ -11,32 +11,24 @@
 #include "Events.hpp"
 #include "PsxDisplay.hpp"
 #include "../AliveLibCommon/PathDataExtensionsTypes.hpp"
+#include "TethysLang.hpp" // SATURN 478.ao.5: the 36 words, in the disc's language
 
 void HintFly_ForceLink()
 { }
 
 namespace AO {
 
-// SATURN 434.ao.1: ONE TABLE PER LANGUAGE, AND THE ENGLISH ONE COMPILES OUT.
-// The field report: "the Spanish disc shows the English word in place of
-// guiaran". RELIVE compiles the English words in, so every disc spelled English
-// whatever its data was. tools/hintflymsg.py lifts the 36 words out of the
-// localized AbeWin.exe the same way tools/lcdmsg.py lifts the marquee, and this
-// is bt997's lesson applied a second time: the table is REPLACED rather than
-// overlaid, so the English literals lose their last referrer and the linker
-// drops them -- the cost is the delta, not the sum.
-//   Same failure policy as the marquee, deliberately: a language whose .inc is
-// absent keeps the English below, which is pure A-Z and always renders. A
-// missing file must never fail the build and must never silently ship the OTHER
-// language's words. TETHYS_LANG_EN asks for English EXPLICITLY and must get it
-// even on a machine where the localized .inc files exist, which is every
-// machine that has ever built the French disc.
-#if defined(TETHYS_SATURN) && !defined(TETHYS_LANG_EN) && defined(TETHYS_LANG_ES) && __has_include("tethys_hintfly_es.inc")
-#include "tethys_hintfly_es.inc"
-#define gHintFlyMessages_4C6A10 kTethysHintFlyMsgs
-#elif defined(TETHYS_SATURN) && !defined(TETHYS_LANG_EN) && !defined(TETHYS_LANG_ES) && __has_include("tethys_hintfly_fr.inc")
-#include "tethys_hintfly_fr.inc"
-#define gHintFlyMessages_4C6A10 kTethysHintFlyMsgs
+// SATURN (478.ao.5): THE 36 WORDS ARE IN THE LANGUAGE BLOCK.  On Saturn they
+// are gTethysLang.hint (TethysLang.hpp), in the disc's language, and RELIVE's
+// English array below is compiled out so no literal is paid twice.
+// tools/hintflymsg.py still reads that array to check a localized table
+// against, and tools/langblock.py to build the English block.
+//   434.ao.1 had fixed the field report "the Spanish disc shows the English
+// word in place of guiaran" with one .inc per language chosen by
+// TETHYS_LANG_*; the block holds those same words and the choice is no longer
+// made in this file.
+#ifdef TETHYS_SATURN
+#define gHintFlyMessages_4C6A10 gTethysLang.hint
 #else
 const char_type* gHintFlyMessages_4C6A10[] = {
     "SNEAK TO BOMB",

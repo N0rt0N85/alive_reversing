@@ -73,6 +73,9 @@ ALIVE_VAR(1, 0x5076E4, s16, gAbeInvulnerableCheat_5076E4, 0);
 ALIVE_VAR(1, 0x5076F8, s16, gAbeInvisibleCheat_5076F8, 0);
 
 ALIVE_VAR_EXTERN(SaveData, gSaveBuffer_505668);
+#ifdef TETHYS_SATURN
+ALIVE_VAR_EXTERN(SaveData, gSaveBuffer_500A18); // SATURN 478.ao.3: a two-part slot's instant (SaveGame.cpp)
+#endif
 
 using TAbeMotionFunction = decltype(&Abe::Motion_0_Idle_423520);
 
@@ -3255,6 +3258,60 @@ void Abe::vScreenChanged_422640()
 }
 
 
+
+#ifdef TETHYS_SATURN
+// SATURN 478.ao.3: START + Y, A CONTINUE POINT TAKEN ON THE SPOT (Romain,
+// 2026-11-04, the quicksave of Exoddus for Oddysee). What the ContinuePoint
+// branch below does for a TLV, with the spot for the TLV: the restart is Abe's
+// own screen, and the zone corner the point from which Motion_61_Respawn_42CD20
+// drops him where he stands (x, and y less 30 at his scale, as SaveGame.cpp's
+// Tethys_RestartAtSpot does for the seed); he comes back facing the way he
+// faces. The zone number and clear ids stay the last ContinuePoint's: walking
+// back over that one does not fire it again (same zone), the next zone's does
+// and replaces this, as a ContinuePoint replaces Exoddus's quiksave. Then the
+// ContinuePoint's own sign, the checkpoint tick over his head. Called by
+// SaveGame::Tethys_QuikSaveServe, only when SaveGame::Tethys_InstantOk.
+void Tethys_AbeCheckpointHere()
+{
+    Abe* const pAbe = sActiveHero_507678;
+    pAbe->field_138_zone_top_left.field_0_x = static_cast<s16>(FP_GetExponent(pAbe->field_A8_xpos));
+    pAbe->field_138_zone_top_left.field_2_y = static_cast<s16>(
+        FP_GetExponent(pAbe->field_AC_ypos - pAbe->field_BC_sprite_scale * FP_FromInteger(30)));
+    pAbe->field_14C_saved_sprite_scale = pAbe->field_BC_sprite_scale;
+    pAbe->field_2A8_flags.Set(Flags_2A8::e2A8_eBit16_AbeSpawnDir, pAbe->field_10_anim.field_4_flags.Get(AnimFlags::eBit5_FlipX));
+
+    const auto bHaveShry = pAbe->field_168_ring_pulse_timer - gnFrameCount_507670;
+    pAbe->field_150_saved_ring_timer = bHaveShry < 0 ? 0 : bHaveShry;
+    pAbe->field_154_bSavedHaveShrykull = pAbe->field_16C_bHaveShrykull;
+
+    pAbe->field_144_saved_level = gMap_507BA8.field_0_current_level;
+    pAbe->field_142_saved_path = gMap_507BA8.field_2_current_path;
+    pAbe->field_140_saved_camera = gMap_507BA8.field_4_current_camera;
+
+    gOldKilledMuds_5076D0 = sKilledMudokons_5076BC;
+    gOldSavedMuds_5076D4 = sRescuedMudokons_5076C0;
+
+    SaveGame::SaveToMemory_459490(&gSaveBuffer_505668);
+
+    const FP camXPos = FP_NoFractional(pScreenManager_4FF7C8->field_10_pCamPos->field_0_x - FP_FromInteger(pScreenManager_4FF7C8->field_14_xpos));
+    FP indicator_xpos = {};
+    if (pAbe->field_A8_xpos - camXPos >= FP_FromInteger(384 / 2)) // mid screen x
+    {
+        indicator_xpos = pAbe->field_A8_xpos - ScaleToGridSize_41FA30(pAbe->field_BC_sprite_scale);
+    }
+    else
+    {
+        indicator_xpos = ScaleToGridSize_41FA30(pAbe->field_BC_sprite_scale) + pAbe->field_A8_xpos;
+    }
+    const FP indicator_ypos = pAbe->field_AC_ypos + (pAbe->field_BC_sprite_scale * FP_FromInteger(-50));
+    auto pCheckpointIndicator = ao_new<ThrowableTotalIndicator>();
+    if (pCheckpointIndicator)
+    {
+        pCheckpointIndicator->ctor_41B520(indicator_xpos, indicator_ypos, pAbe->field_10_anim.field_C_layer,
+                                          pAbe->field_10_anim.field_14_scale, 11, 1);
+    }
+}
+#endif
 
 void Abe::VOn_Tlv_Collision_421130(Path_TLV* pTlv)
 {
@@ -7515,7 +7572,18 @@ void Abe::Motion_62_LoadedSaveSpawn_45ADD0()
         {
             if (!gpThrowableArray_50E26C)
             {
+#ifdef TETHYS_SATURN
+                // SATURN 478.ao.3: the rock type of the path being LOADED. The
+                // original names gSaveBuffer_505668, which is the save loaded
+                // in every case but one: a two-part slot lands on its instant,
+                // gSaveBuffer_500A18, possibly in another path than the
+                // checkpoint 505668 keeps. Demos (their own SaveData) keep the
+                // original's reading.
+                const SaveData& rockSave = (pSaveData == &gSaveBuffer_500A18) ? *pSaveData : gSaveBuffer_505668;
+                LoadRockTypes_454370(rockSave.field_234_current_level, rockSave.field_236_current_path);
+#else
                 LoadRockTypes_454370(gSaveBuffer_505668.field_234_current_level, gSaveBuffer_505668.field_236_current_path);
+#endif
 
                 gpThrowableArray_50E26C = ao_new<ThrowableArray>();
                 if (gpThrowableArray_50E26C)

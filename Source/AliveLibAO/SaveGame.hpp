@@ -114,6 +114,14 @@ public:
     // SATURN 449.ao.6: the seed's once-per-game condition, for Game_Loop and for
     // the pause menu's SAVE page (which ships this buffer).
     static void CC Tethys_SeedIfNeeded();
+    // SATURN 478.ao.3: can THIS moment be saved and loaded back (Abe himself
+    // controlled, alive, on a floor, not on a lift, in no transition)? The SAVE
+    // page stores it beside the checkpoint when it can, and START + Y makes it
+    // the checkpoint.
+    static bool Tethys_InstantOk();
+    // SATURN 478.ao.3: START + Y / START + Z, asked by the pad
+    // (Tethys_QuikSaveAsk) and served by Game_Loop between two frames.
+    static void CC Tethys_QuikSaveServe();
 #endif
 };
 

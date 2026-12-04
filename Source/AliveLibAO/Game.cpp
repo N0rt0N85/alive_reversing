@@ -726,6 +726,10 @@ EXPORT void CC Game_Loop_437630()
         // way back to the menu), and the condition lives in SaveGame.cpp, where
         // the pause menu's SAVE page asks for it too.
         SaveGame::Tethys_SeedIfNeeded();
+        // SATURN 478.ao.3: START + Y / START + Z, served here, between the
+        // objects' updates and the drawing, where the boot spawn below makes the
+        // same LoadFromMemory_459970 (SaveGame.cpp Tethys_QuikSaveServe).
+        SaveGame::Tethys_QuikSaveServe();
 #if defined(TETHYS_START_CAM) && TETHYS_START_CAM > 0
         // SATURN (bt1017): DEBUG BOOT SPAWN, through the game's OWN respawn.
         // Not a camera jump -- bt1014 tried that and the map chased an
@@ -780,6 +784,22 @@ EXPORT void CC Game_Loop_437630()
                     gSaveBuffer_505668.field_224_xpos = TETHYS_START_X;
                     gSaveBuffer_505668.field_228_ypos = TETHYS_START_Y;
                     SaveGame::LoadFromMemory_459970(&gSaveBuffer_505668, 1);
+#if defined(TETHYS_START_FMV) && TETHYS_START_FMV > 0
+                    // SATURN 478.ao.2 (test images only, tethys_start.mk): the
+                    // destination is reached THROUGH ITS FILMS, as a PathTransition
+                    // asks for them (Map::Handle_PathTransition_444DD0: wipe 0 is
+                    // ePlay1FMV_5, the movie field is the base id). Same request,
+                    // same level, path and camera; only the effect and the films
+                    // change. E1 path 4's cliff exit reads movie 21415, L1's table:
+                    // E1P4C8, MOON, L1P1C14 (the chain the 473.ao.1 report saw black).
+                    // A path transition restores no TLV flags: the seed's are R1's,
+                    // and written over L1's paths they broke a TLV walk (fatal in
+                    // Path_TLV::RangeCheck under Map::RestoreBlyData_446A90,
+                    // Mednafen, first 478.ao.91).
+                    gMap_507BA8.field_E0_save_data = nullptr;
+                    gMap_507BA8.SetActiveCam_444660(static_cast<LevelIds>(TETHYS_START_LEVEL), TETHYS_START_PATH,
+                                                    TETHYS_START_CAM, CameraSwapEffects::ePlay1FMV_5, TETHYS_START_FMV, 1);
+#endif
                 }
             }
         }

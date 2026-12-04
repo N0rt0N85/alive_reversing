@@ -66,7 +66,10 @@ ALIVE_ASSERT_SIZEOF(SaveFileRec, 0x24);
 #ifdef TETHYS_SATURN
 // SATURN (U1c T04, AO 450.ao.1 twin): the load lists show the four backup-RAM
 // slots of one device (src/save_saturn.cxx), not a PC folder: 4 records, not
-// 128 (-4,464 B of .bss). Every writer is bounded by ALIVE_COUNTOF.
+// 128 (-4,464 B of .bss). Every writer is bounded by the array's size.
+// 478.ae.3: that read "bounded by ALIVE_COUNTOF", which was false: on Saturn the
+// name is a pointer (ALIVE_ARY, Function.hpp), ALIVE_COUNTOF gave 0 and
+// Quicksave_FindSaves_4D4150 listed nothing. It uses ALIVE_ARY_SIZEOF now.
 ALIVE_ARY_EXTERN(SaveFileRec, 4, sSaveFileRecords_BB31D8);
 #else
 ALIVE_ARY_EXTERN(SaveFileRec, 128, sSaveFileRecords_BB31D8);
@@ -98,8 +101,15 @@ u8 Tethys_QuicksaveTlvAttr(s32 type);
 // titled pTitle (the camera code). Read: slot `slot` into sActiveQuicksaveData,
 // only once its checksum holds (the PSX header and the tail zeroed). Both
 // return false on any failure, the read leaving the quicksave untouched.
+// 478.ae.3: Write stores the CHECKPOINT (sActiveQuicksaveData as it stands, the
+// quicksave a death reloads) and the INSTANT, which it takes itself
+// (Quicksave_4C90D0), then puts the checkpoint back: saving moves no respawn.
+// Read puts the instant into sActiveQuicksaveData for the load, and parks the
+// checkpoint in its tail; Quicksave_Tethys_AfterRestore (Map.cpp, right after
+// QuikSave_RestoreBlyData_D481890_4C9BE0) makes it the quicksave.
 bool Quicksave_WriteSlot_Saturn(const char_type* pTitle);
 bool Quicksave_ReadSlot_Saturn(s32 slot);
+void Quicksave_Tethys_AfterRestore();
 
 // SATURN (decision D-T3): THE SHIPPED QUICKSAVE RECORDS, ATTRnnnn.SAV (attract
 // demos) and NXTPnnnn.SAV (the path-skip cheat), are big-endian on the disc

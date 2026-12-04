@@ -18,6 +18,9 @@
 #include "Sys.hpp"
 #include "PathDataExtensions.hpp"
 #include "GameAutoPlayer.hpp"
+#ifdef TETHYS_SATURN
+#include "DemoPlayback.hpp" // SATURN: sDemoObj_dword_5D1E20, Tethys_QuikSaveAsk
+#endif
 
 // SATURN (D-T1): French text read out of the user's Exoddus.exe by
 // tools/ae/ae_text.py into build/generated/ae (gitignored game data). The four
@@ -1309,7 +1312,13 @@ void PauseMenu::Page_Main_Update_4903E0()
                 field_13E_unused = -1;
                 word12C_flags |= 0x400;
                 field_13A_unused = 0;
+#ifndef TETHYS_SATURN
+                // SATURN 478.ae.3: not here. The PC took the instant when the page
+                // opened, into the quicksave, so opening SAVE moved the respawn
+                // even when cancelled; Quicksave_WriteSlot_Saturn takes it at the
+                // write, between the checkpoint and the checkpoint put back.
                 Quicksave_4C90D0();
+#endif
                 // Set the default save name to be the current level/path/camera
                 Path_Format_CameraName_460FB0(
                     sSaveString_5C931C,
@@ -1442,9 +1451,10 @@ void PauseMenu::Page_Save_Update_491210()
 {
 #ifdef TETHYS_SATURN
     // SATURN (U1c T07, decision D-T2): THE SAVE PAGE ON BACKUP RAM. The PC typed
-    // a file name and fopen()ed it; here the instant AE took when this page
-    // opened (Quicksave_4C90D0, the original's own quirk kept: opening SAVE and
-    // cancelling still moves the respawn point) goes into one of four slots:
+    // a file name and fopen()ed it; here the instant goes into one of four slots
+    // (478.ae.3: with the checkpoint, taken at the write by
+    // Quicksave_WriteSlot_Saturn, and the respawn does not move; the PC's quirk,
+    // opening SAVE moved it even when cancelled, is gone):
     // up / down picks the slot, left / right the device (the player chooses
     // where to save, the owner's rule), confirm writes, and an occupied slot
     // takes AE's own overwrite question first. The result stays on screen about
@@ -1802,6 +1812,37 @@ void PauseMenu::Page_Status_Render_491710(PrimHeader** ot, PauseMenuPage* pPage)
     Page_Base_Render_490A50(ot, pPage);
 }
 
+#ifdef TETHYS_SATURN
+// SATURN: IS THERE A QUIKSAVE TO GO BACK TO. A new game and a loaded one fill it
+// (MainMenu.cpp), but the level select starts with it all zeros, the menu's
+// level: reloading that would tear the game down for nothing.
+static bool Tethys_QuikSaveValid()
+{
+    return sActiveQuicksaveData_BAF7F8.field_204_world_info.field_4_level != LevelIds::eMenu_0;
+}
+
+// SATURN: THE PC'S F5 AND F6 (Sys.cpp), which this pad has not got: START + Y and
+// START + Z (src/sys_saturn.cxx SaturnPadToAEInput). The same two flags, served
+// by the same guards in Update_48FD80 (no save inside a well, a portal, a stone).
+// Only in a game, not paused, not in a demo: the PC would keep the flag and fire
+// it on the way out of the page.
+extern "C" void Tethys_QuikSaveAsk(s32 bLoad)
+{
+    if (!pPauseMenu_5C9300 || (pPauseMenu_5C9300->word12C_flags & 1) || sDemoObj_dword_5D1E20)
+    {
+        return;
+    }
+    if (bLoad)
+    {
+        sQuicksave_LoadNextFrame_5CA4D9 = 1;
+    }
+    else
+    {
+        sQuicksave_SaveNextFrame_5CA4D8 = 1;
+    }
+}
+#endif
+
 void PauseMenu::Page_Load_Update_490D50()
 {
 #ifdef TETHYS_SATURN
@@ -2140,7 +2181,11 @@ void PauseMenu::Update_48FD80()
                     sQuicksave_SaveNextFrame_5CA4D8 = 0;
                     sQuicksave_LoadNextFrame_5CA4D9 = 0;
                 }
+#ifdef TETHYS_SATURN
+                else if (sQuicksave_LoadNextFrame_5CA4D9 && Tethys_QuikSaveValid())
+#else
                 else if (sQuicksave_LoadNextFrame_5CA4D9)
+#endif
                 {
                     Quicksave_LoadActive_4C9170();
                     SND_SEQ_Stop_4CAE60(SeqId::MudokonChant1_10);

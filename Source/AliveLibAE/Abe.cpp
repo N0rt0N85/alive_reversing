@@ -59,6 +59,10 @@
 #include "Sys_common.hpp"
 #include "Grid.hpp"
 
+#ifdef TETHYS_SATURN
+extern "C" s32 Tethys_PadBHeld(void); // SATURN: src/sys_saturn.cxx, the "(B) QUITTER" the stones now say
+#endif
+
 using TAbeMotionFunction = decltype(&Abe::Motion_0_Idle_44EEB0);
 
 #define MAKE_STRINGS(VAR) #VAR,
@@ -7032,7 +7036,13 @@ void Abe::Motion_86_HandstoneBegin_45BD00()
         case StoneStates::eWaitForInput_4:
             if (pFade->field_7E_bDone)
             {
+#ifdef TETHYS_SATURN
+                // SATURN (AO 448.ao.8): the picture says B (tools/ae/ae_buttons.py),
+                // so physical B closes it whatever the remap.
+                if ((Input().field_0_pads[sCurrentControllerIndex_5C1BBE].field_C_held & 0x300000) || Tethys_PadBHeld())
+#else
                 if (Input().field_0_pads[sCurrentControllerIndex_5C1BBE].field_C_held & 0x300000)
+#endif
                 {
                     pFade->Init_427140(Layer::eLayer_FadeFlash_40, 1, 0, 8);
                     field_120_state.stone = StoneStates::eCamChangeTransition_5;

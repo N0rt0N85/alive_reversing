@@ -1461,6 +1461,9 @@ void Map::GoTo_Camera_481890()
     {
         QuikSave_RestoreBlyData_D481890_4C9BE0(field_D8_restore_quick_save);
         field_D8_restore_quick_save = nullptr;
+#ifdef TETHYS_SATURN
+        Quicksave_Tethys_AfterRestore(); // SATURN 478.ae.3: a loaded slot's checkpoint becomes the quicksave
+#endif
     }
 
 #ifdef TETHYS_SATURN

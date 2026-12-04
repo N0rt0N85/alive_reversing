@@ -17,6 +17,7 @@
 #include "../AliveLibCommon/PathDataExtensionsTypes.hpp"
 #ifdef TETHYS_SATURN
 #include "PauseMenu.hpp" // SATURN 442.ao.7: hidden while paused, see VRender
+#include "TethysLang.hpp" // SATURN 478.ao.5: the 90 messages, in the disc's language
 #endif
 
 namespace AO {
@@ -89,38 +90,22 @@ const u8 sLCDScreen_Palette2_4C7588[32] = {
     24u,
     216u};
 
-// SATURN (S8, bt997): the LOCALIZED disc REPLACES this table rather than
-// falling back to it, and that is a memory decision, not a stylistic one. A
-// localized table sitting BESIDE this one as a fallback leaves every English
-// literal still referenced, so the linker drops none of them and the image pays
-// for both languages: measured, 4.0 KB of the ~30 KB ao_new pool instead of the
-// 2.4 KB the delta is actually worth. tethys_lcd_<lang>.inc is therefore
-// MERGED -- localized where the shipped AbeWin.exe has a string, English
-// elsewhere -- and this array is compiled out, so the superseded literals lose
-// their last referrer and go.
-//
-// SATURN (bt1000): ONE PER LANGUAGE, PRESENT OR NOT. Each image extracts its
-// table from ITS OWN executable (build.ps1: assets/pc/AbeWin.exe for the FR
-// pass, assets/pc_es/AbeWin.exe for the ES one), so the include is chosen by
-// TETHYS_LANG_ES and gated on __has_include: a language whose executable the
-// user has not supplied simply keeps the compiled English below, which is pure
-// ASCII and always renders. That is the honest degradation -- English text is
-// wrong for a Spanish disc, but it is text; a missing file must never be a
-// build failure, and must never silently ship the OTHER language's strings.
-// SATURN (Tier A, 2026-09-09): TETHYS_LANG=EN asks for the English table
-// EXPLICITLY, and must get it even on a machine where the localized .inc files
-// exist -- which is every machine that has ever built the FR disc.  Without
-// this, "English" was only reachable by the accident of a missing file, so an
-// English data set silently shipped French marquee text.  Both arms below are
-// therefore additionally gated on !TETHYS_LANG_EN; the English array further
-// down is the arm EN falls through to, and it is pure ASCII, so it renders
-// against any sheet.
-#if defined(TETHYS_SATURN) && !defined(TETHYS_LANG_EN) && defined(TETHYS_LANG_ES) && __has_include("tethys_lcd_es.inc")
-#include "tethys_lcd_es.inc"
-#define sLCDMessageTable_4C7420 kTethysLcdMsgs
-#elif defined(TETHYS_SATURN) && !defined(TETHYS_LANG_EN) && !defined(TETHYS_LANG_ES) && __has_include("tethys_lcd_fr.inc")
-#include "tethys_lcd_fr.inc"
-#define sLCDMessageTable_4C7420 kTethysLcdMsgs
+// SATURN (478.ao.5): THE TABLE IS IN THE LANGUAGE BLOCK.  On Saturn the 90
+// messages are gTethysLang.lcd (TethysLang.hpp), already in the disc's
+// language, and RELIVE's English array below is compiled out, so no literal is
+// paid twice.  tools/langblock.py still READS that array: it is where the
+// English block comes from, and what a localized executable's table is merged
+// over (the localized executables leave empty exactly the slots it leaves
+// empty).
+//   History, so the older notes elsewhere are not misread.  bt992 loaded the
+// localized table from a disc pack; that cost 8,552 B of LWRAM (an 8,192 B
+// read buffer plus 90 pointers), which a console without a cartridge does not
+// have, and bt997 compiled the table instead, one .inc per language
+// (tethys_lcd_fr.inc, tethys_lcd_es.inc) selected by TETHYS_LANG_*.  Those
+// .inc files are gone: the block holds the same merged table, and the choice
+// of language is no longer made in this file.
+#ifdef TETHYS_SATURN
+#define sLCDMessageTable_4C7420 gTethysLang.lcd
 #else
 static const char_type* sLCDMessageTable_4C7420[90] = {
     "",
@@ -213,7 +198,7 @@ static const char_type* sLCDMessageTable_4C7420[90] = {
     "",
     "",
     ""};
-#endif // the FRENCH build replaced this whole array -- see the banner above
+#endif // on Saturn the table is gTethysLang.lcd, see the banner above
 
 #ifndef TETHYS_SATURN
 static const StringTable* sPerLvlMessages[static_cast<u32>(LevelIds::eDesertEscape_15) + 1][99] = {};

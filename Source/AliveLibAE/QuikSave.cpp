@@ -810,8 +810,19 @@ EXPORT void CC Quicksave_SaveToMemory_4C91A0(Quicksave* pSave)
     }
 }
 
+#ifdef TETHYS_SATURN
+// SATURN 478.ae.3: bytes of a checkpoint parked in the quicksave's tail by the
+// last slot read (Quicksave_ReadSlot_Saturn), 0 = none. Taken back by
+// Quicksave_Tethys_AfterRestore once the instant is restored; a new instant
+// taken here first drops it (it would overwrite the tail anyway).
+static s32 sTethysParked = 0;
+#endif
+
 void CC Quicksave_4C90D0()
 {
+#ifdef TETHYS_SATURN
+    sTethysParked = 0;
+#endif
     Game_ShowLoadingIcon_482D80();
     pScreenManager_5BB5F4->InvalidateRect_40EC90(0, 0, 640, 240, 0);
     pScreenManager_5BB5F4->InvalidateRect_40EC90(0, 0, 640, 240, 1);
@@ -885,38 +896,101 @@ void CC Quicksave_SaveWorldInfo_4C9310(Quicksave_WorldInfo* pInfo)
 #ifdef TETHYS_SATURN
 // SATURN (stream R3): see QuikSave.hpp. src/save_saturn.cxx codes, checksums
 // and stores; this side only frames the bytes.
-extern "C" s32 Tethys_AeSaveWrite(const u8* raw, s32 rawLen, const char* title, u32 playFrames);
-extern "C" s32 Tethys_AeSaveRead(s32 slot, u8* out, s32 outMax);
+// 478.ae.3: a slot holds the checkpoint AND the instant (save_saturn.cxx,
+// version 3), so the write runs in steps around the one quicksave there is.
+extern "C" s32 Tethys_AeSaveBegin(void);
+extern "C" s32 Tethys_AeSavePart(s32 index, const u8* raw, s32 rawLen, s32 used);
+extern "C" s32 Tethys_AeSaveTakeFirst(u8* out, s32 outMax);
+extern "C" s32 Tethys_AeSaveCommit(const char* title, u32 playFrames);
+extern "C" void Tethys_AeSaveEnd(void);
+extern "C" s32 Tethys_AeSaveRead(s32 slot, u8* out, s32 outMax, s32* pParked);
+extern "C" s32 Tethys_AeUnpark(u8* buf, s32 outMax, s32 park);
 
-bool Quicksave_WriteSlot_Saturn(const char_type* pTitle)
+static u8* Tethys_QsRaw()
 {
-    const u8* pRaw = reinterpret_cast<const u8*>(&sActiveQuicksaveData_BAF7F8) + sizeof(Quicksave_PSX_Header);
-    s32 n = static_cast<s32>(sizeof(Quicksave) - sizeof(Quicksave_PSX_Header));
+    return reinterpret_cast<u8*>(&sActiveQuicksaveData_BAF7F8) + sizeof(Quicksave_PSX_Header);
+}
+static constexpr s32 kTethysQsRoom = static_cast<s32>(sizeof(Quicksave) - sizeof(Quicksave_PSX_Header));
+
+static s32 Tethys_QsTrimmed(const u8* pRaw)
+{
+    s32 n = kTethysQsRoom;
     while (n > 0 && pRaw[n - 1] == 0)
     {
         n--; // Quicksave_SaveToMemory_4C91A0 zeroed everything past the flag block
     }
-    if (n <= 0)
+    return n;
+}
+
+bool Quicksave_WriteSlot_Saturn(const char_type* pTitle)
+{
+    u8* const pRaw = Tethys_QsRaw();
+    bool bSaved = false;
+    if (Tethys_AeSaveBegin())
     {
-        return false;
+        // 1. THE CHECKPOINT: the quicksave as a death would reload it now. There
+        // is none after the level select (all zeros, the menu's level): the slot
+        // then holds the instant alone.
+        bool bChk = false;
+        if (sActiveQuicksaveData_BAF7F8.field_204_world_info.field_4_level != LevelIds::eMenu_0)
+        {
+            const s32 nChk = Tethys_QsTrimmed(pRaw);
+            bChk = nChk > 0 && Tethys_AeSavePart(0, pRaw, nChk, nChk) != 0;
+        }
+        // 2. THE INSTANT, taken into that same quicksave (the PC took it when
+        // the page opened, PauseMenu.cpp), with the length its restore reads.
+        Quicksave_4C90D0();
+        const s32 nNow = Tethys_QsTrimmed(pRaw);
+        s32 used = kTethysQsRoom;
+        if (Tethys_gSaveBlyEnd > pRaw && Tethys_gSaveBlyEnd <= pRaw + kTethysQsRoom)
+        {
+            used = static_cast<s32>(Tethys_gSaveBlyEnd - pRaw);
+        }
+        bool bNow = nNow > 0 && Tethys_AeSavePart(bChk ? 1 : 0, pRaw, nNow, used) != 0;
+        if (!bNow && bChk && nNow > 0)
+        {
+            // The two do not fit the stage (never seen: 2 x 2,877 B coded at
+            // worst on the 134 shipped quicksaves, against 7,744): the instant
+            // alone, which then stays the respawn, as on the PC.
+            bChk = false;
+            bNow = Tethys_AeSavePart(0, pRaw, nNow, used) != 0;
+        }
+        if (bNow)
+        {
+            // The play time the PSX card header carried (MEMCARD_Generate_Timestamp_String_4A21F0).
+            const u32 playFrames = sGnFrame_5C1B84 - static_cast<u32>(sGameStartedFrame_5C1B88);
+            bSaved = Tethys_AeSaveCommit(pTitle, playFrames) != 0;
+        }
+        // 3. THE CHECKPOINT BACK, written or not: saving moves no respawn.
+        if (bChk && bNow)
+        {
+            Tethys_AeSaveTakeFirst(pRaw, kTethysQsRoom);
+        }
     }
-    // The play time the PSX card header carried (MEMCARD_Generate_Timestamp_String_4A21F0).
-    const u32 playFrames = sGnFrame_5C1B84 - static_cast<u32>(sGameStartedFrame_5C1B88);
-    return Tethys_AeSaveWrite(pRaw, n, pTitle, playFrames) != 0;
+    Tethys_AeSaveEnd(); // paired with Begin, whatever it returned
+    return bSaved;
 }
 
 bool Quicksave_ReadSlot_Saturn(s32 slot)
 {
-    u8* pRaw = reinterpret_cast<u8*>(&sActiveQuicksaveData_BAF7F8) + sizeof(Quicksave_PSX_Header);
-    const s32 room = static_cast<s32>(sizeof(Quicksave) - sizeof(Quicksave_PSX_Header));
-    const s32 n = Tethys_AeSaveRead(slot, pRaw, room);
+    s32 parked = 0;
+    const s32 n = Tethys_AeSaveRead(slot, Tethys_QsRaw(), kTethysQsRoom, &parked);
     if (n <= 0)
     {
         return false;
     }
     memset(&sActiveQuicksaveData_BAF7F8.field_0_header, 0, sizeof(Quicksave_PSX_Header));
-    memset(pRaw + n, 0, static_cast<size_t>(room - n));
+    sTethysParked = parked; // the tail was zeroed by the read, around the parked checkpoint
     return true;
+}
+
+void Quicksave_Tethys_AfterRestore()
+{
+    if (sTethysParked > 0)
+    {
+        Tethys_AeUnpark(Tethys_QsRaw(), kTethysQsRoom, sTethysParked);
+        sTethysParked = 0;
+    }
 }
 #endif
 
@@ -942,8 +1016,14 @@ void CC Quicksave_FindSaves_4D4150()
     IO_EnumerateDirectory("*.sav", [](const char_type* fileName, u32 lastWriteTime)
                           {
 #ifdef TETHYS_SATURN
-                              // SATURN: the array's own length (4 slots here)
-                              if (sTotalSaveFilesCount_BB43E0 < static_cast<s32>(ALIVE_COUNTOF(sSaveFileRecords_BB31D8)))
+                              // SATURN: the array's own length (4 slots here).
+                              // 478.ae.3: ALIVE_ARY_SIZEOF, NOT ALIVE_COUNTOF. On Saturn
+                              // sSaveFileRecords_BB31D8 is a POINTER (Function.hpp), so
+                              // ALIVE_COUNTOF gave 4 / 36 = 0 and this test compiled to
+                              // "count < 0": no save was ever listed, on the pause's Load
+                              // page or the main menu's (Mednafen, 478.ae.91-92: the slot
+                              // read, the list empty; the callback's code reads cmp/pz).
+                              if (sTotalSaveFilesCount_BB43E0 < static_cast<s32>(ALIVE_ARY_SIZEOF(sSaveFileRecords_BB31D8) / sizeof(SaveFileRec)))
 #else
                               if (sTotalSaveFilesCount_BB43E0 < 128)
 #endif
