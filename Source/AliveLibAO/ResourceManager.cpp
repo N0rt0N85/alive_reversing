@@ -1405,7 +1405,8 @@ s32 Tethys_HeapUsage(u32* pUsedBytes, u32* pLiveBlocks)
 // lighter assets help) or it is FRAGMENTED (compaction does).  Nothing on the
 // death screen separated them.  `us` was printed without its denominator -- and
 // the denominator is not the 1,024,000 this file's own comments still quote: on
-// the no-cart target main.cxx re-derives it DOWNWARD to 920,904, so reading a
+// the no-cart target main.cxx re-derives it DOWNWARD to 920,904 (969,928 since
+// 485.ao.1, SATURN), so reading a
 // field photo against the literal overstates the free space by 103,096 B.  That
 // one missing number is what turned "the heap is full" into "it must be
 // fragmentation" when the tester's two R1P16C10 wedges came in.
@@ -2955,8 +2956,11 @@ void CC ResourceManager::Tethys_PrefetchCamFile(const char_type* pName)
     }
 }
 
-void CC ResourceManager::Tethys_StreamCamFile(Camera* pCamera, bool bitsOnly)
+void CC ResourceManager::Tethys_StreamCamFile(Camera* pCamera, bool bitsOnly, bool bRefillFg1)
 {
+    // SATURN 485.ao.1: the refill is a variant of the refresh, never of a full
+    // stream (see the declaration).
+    bRefillFg1 = bRefillFg1 && bitsOnly;
     Tethys_NoteCamLoad(pCamera->field_1E_fileName); // bt993: name the screen for the wedge fatal
     Tethys_FlipStreamMark(); // SATURN 446.ao.7: row 20 `h` ends here
     LvlFileRecord* pRec = sLvlArchive_4FFD60.Find_File_Record_41BED0(pCamera->field_1E_fileName);
@@ -3133,7 +3137,7 @@ void CC ResourceManager::Tethys_StreamCamFile(Camera* pCamera, bool bitsOnly)
             rd.Read(palBuf, 512);
             Tethys_CamStreamPalette(palBuf);
             rd.Pixels(0, payloadLen - 4u - 512u); // 76,800 -> VDP2, never heaped
-            if (bitsOnly)
+            if (bitsOnly && !bRefillFg1)
             {
                 // SATURN (bt817): respawn background refresh. The Bits chunk is
                 // ALWAYS first (converter order Bits,[FG1],[Anim],End!), so upload
@@ -3151,11 +3155,21 @@ void CC ResourceManager::Tethys_StreamCamFile(Camera* pCamera, bool bitsOnly)
         }
         else
         {
-            if (bitsOnly)
+            if (bitsOnly && !bRefillFg1)
             {
                 // SATURN (bt817): invariant guard -- Bits must be the first chunk;
                 // never heap-allocate on the refresh path (see bitsOnly above).
                 Tethys_CamStreamFatal("CAM refresh: Bits not first ", pCamera->field_1E_fileName);
+            }
+            if (bRefillFg1 && hdr.field_8_type != Resource_FG1)
+            {
+                // SATURN 485.ao.1: the refill stops at the first chunk past the
+                // FG1s (converter order Bits,[FG1],[Anim],End!). The camera
+                // still owns its Anim chunks, so fabricating them again would
+                // be the double free the bt817 note describes. This is a clean
+                // end of the walk: the common exit below closes the CD read.
+                sawEnd = true;
+                break;
             }
             // Fabricate a heap chunk (FG1/Anim) exactly as Move_Resources
             // would: type/id from the on-disk header, ref_count 1, one push
@@ -3190,6 +3204,12 @@ void CC ResourceManager::Tethys_StreamCamFile(Camera* pCamera, bool bitsOnly)
                     break; // truncated payload -- do NOT commit; fatal below
                 }
                 pCamera->field_0_array.Push_Back(ppRes);
+                if (bFg1)
+                {
+                    // SATURN 485.ao.1: the array holds an FG1 source again
+                    // (Map.cpp, Tethys_ReleaseFg1Sources sets the bit back).
+                    pCamera->field_30_flags &= ~4;
+                }
             }
         }
 

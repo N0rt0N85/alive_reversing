@@ -1993,6 +1993,50 @@ Camera* Map::Create_Camera_445BE0(s16 xpos, s16 ypos, s32 /*a4*/)
     return newCamera;
 }
 
+#ifdef TETHYS_SATURN
+// SATURN 485.ao.1: THE FG1 SOURCE GOES BACK TO THE HEAP ONCE THE FOREGROUND IS
+// BUILT. FG1::ctor_4539C0 copies every piece into VDP1 VRAM (vram_alloc +
+// IRenderer::Upload, a synchronous CPU copy: src/renderer_saturn.cxx Upload)
+// and keeps no pointer into the source; its only other reader is the next
+// Create_FG1s_4447D0 on the SAME camera (a respawn, a quicksave or HandStone
+// return to the screen Abe stands on), and that one is served by streaming the
+// chunk again (GoTo_Camera_445050, the bt817 block). Until now the source sat
+// in the resource heap for the whole stay on a screen: 42,676 B on F1P01C03,
+// up to 106,884 B (D1P04C08), measured over every .CAM of cd/data.
+//   Field report behind it: "wz F1P01C03 34k", the screen under the Paramonia
+// bell with Elum on it (docs/HW_RESULTS.md, 485.ao.1). This does not help the
+// arrival itself (the sources are still resident while LoadingLoop runs, the
+// FG1 objects cannot be built earlier without changing the order of the VRAM
+// allocations); it gives the bytes back for everything that loads DURING the
+// stay: Elum's mount and dismount banks, a chant's ZapLine, a mine.
+//   Bit 2 (value 4) of field_30_flags says the array holds no FG1 source any
+// more. Set even when none was found, so a reuse also gives a chunk the heap
+// refused at arrival a second chance.
+static void Tethys_ReleaseFg1Sources(Camera* pCamera)
+{
+    if (!pCamera)
+    {
+        return;
+    }
+    for (s32 i = 0; i < pCamera->field_0_array.Size(); i++)
+    {
+        u8** ppRes = pCamera->field_0_array.ItemAt(i);
+        if (!ppRes || !*ppRes)
+        {
+            continue;
+        }
+        if (ResourceManager::Get_Header_455620(ppRes)->field_8_type == ResourceManager::Resource_FG1)
+        {
+            // Same pair as Camera::dtor_444700: one free, one removal, so the
+            // dtor finds nothing left to free twice.
+            ResourceManager::FreeResource_455550(ppRes);
+            i = pCamera->field_0_array.RemoveAt(i);
+        }
+    }
+    pCamera->field_30_flags |= 4;
+}
+#endif
+
 void Map::Create_FG1s_4447D0()
 {
     pScreenManager_4FF7C8->UnsetDirtyBits_FG1_406EF0();
@@ -2582,9 +2626,17 @@ void Map::GoTo_Camera_445050()
     // same screen; it was the respawn alone, which left START + Z's sprites
     // blanked for good). Boot and screen flips still build a fresh camera (bit0
     // cleared, bit1 never set) and never enter here.
+    // 485.ao.1: "Bits ONLY" holds for the Anim chunks. The FG1 sources of a
+    // reused camera were handed back to the heap after its FG1 objects were
+    // built (Tethys_ReleaseFg1Sources, bit value 4), and those objects died at
+    // VScreenChanged, so the same stream fabricates the FG1 chunks again for
+    // the Create_FG1s_4447D0 below. They follow Bits in the record, which is
+    // read in one CD command either way.
     if (field_34_camera_array[0] && (field_34_camera_array[0]->field_30_flags & 2))
     {
-        ResourceManager::Tethys_StreamCamFile(field_34_camera_array[0], true);
+        ResourceManager::Tethys_StreamCamFile(
+            field_34_camera_array[0], true,
+            (field_34_camera_array[0]->field_30_flags & 4) != 0);
         field_34_camera_array[0]->field_30_flags &= ~2; // consume the respawn marker
     }
 #endif
@@ -2649,6 +2701,7 @@ void Map::GoTo_Camera_445050()
     Create_FG1s_4447D0();
 
 #ifdef TETHYS_SATURN
+    Tethys_ReleaseFg1Sources(field_34_camera_array[0]); // 485.ao.1, see its banner
     // 425.ao.10: q3 closes on the same statement lo does, so q0+q1+q2+q3 is lo to
     // within the three re-stamps -- a gap of more than a few ms between the sum
     // and lo is a phase running somewhere this partition does not look. 426.ao.2

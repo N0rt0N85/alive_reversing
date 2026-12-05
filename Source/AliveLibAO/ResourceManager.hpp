@@ -230,7 +230,15 @@ public:
     // Load_Path_Items skips the normal stream and the background is never
     // re-uploaded -> black screen. Re-pushing FG1/Anim into the already-populated
     // field_0_array would double-free in Camera::dtor, hence Bits-only.
-    static void CC Tethys_StreamCamFile(Camera* pCamera, bool bitsOnly = false);
+    //
+    // SATURN 485.ao.1: bRefillFg1 (with bitsOnly) also fabricates the FG1 chunks
+    // again and stops at the first chunk past them. Map::GoTo_Camera_445050
+    // hands the FG1 sources back to the heap once the FG1 objects are built
+    // (Tethys_ReleaseFg1Sources, Map.cpp), so a reused camera no longer holds
+    // them and Create_FG1s_4447D0 needs them once more. Anim chunks are never
+    // touched: the reused camera still owns them. Only that caller may ask for
+    // it, and only for a camera whose field_30_flags carry bit 2 (value 4).
+    static void CC Tethys_StreamCamFile(Camera* pCamera, bool bitsOnly = false, bool bRefillFg1 = false);
     static void CC Tethys_PrefetchCamFile(const char_type* pName); // SATURN 446.ao.8
 #endif
 };

@@ -37,6 +37,13 @@ ALIVE_VAR_EXTERN(Map, gMap_507BA8); // defined Map.cpp:330
 Camera* Camera::ctor_4446E0()
 {
     field_0_array.ctor_4043E0(10);
+#ifdef TETHYS_SATURN
+    // SATURN 485.ao.1: every bit, not bit 0 alone. Bits 1 and 2 (the reuse
+    // marker and "FG1 sources handed back", Map.cpp) are read by
+    // Map::GoTo_Camera_445050, and the original line below only ever cleared
+    // bit 0 of whatever the allocation held.
+    field_30_flags = 0;
+#endif
     field_30_flags &= ~1u;
     field_C_ppBits = nullptr;
     return this;
