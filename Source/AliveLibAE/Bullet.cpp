@@ -17,7 +17,8 @@
 // SATURN (U1d T10, AO 383.ao.1 / 448.ao.7 twin): ONE SMOKE PUFF PER IMPACT, NOT
 // THREE. SQBSMK is the largest particle cel (61x44 on the PC), additive, and
 // every bullet impact spawned three of them at all eight impact sites of this
-// file. Each puff draws exactly three random numbers (Particle.cpp:146-189:
+// file. Each puff draws exactly three random numbers (Particle.cpp,
+// New_Smoke_Particles_426C70:
 // two ranges under 256 and one Math_NextRandom; the (50, 50) range draws
 // none), and its first puff is the same whatever the count, so the left-out
 // puffs' draws are burnt here and every number drawn afterwards is the PC's.

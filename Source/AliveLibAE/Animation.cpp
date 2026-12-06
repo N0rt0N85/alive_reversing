@@ -98,9 +98,10 @@ static inline bool Tethys_CelSkipAE(AnimationBase* p)
 #include "TethysObjectHooks.hpp" // the exported translation hooks, checked against their callers
 
 // SATURN (src/glow_ae.cxx): the cache's decoded copy of a particle's cel, read
-// without settling anything. Its callers run in AnimateAll and right after it,
-// before Tethys_CelPrefetch posts a batch; a batch in flight answers nullptr
-// (the caller decodes into its own buffer instead).
+// without settling anything. Its callers run in AnimateAll, right after it and
+// in the draws, all before Tethys_CelPrefetch posts a batch (after the draws
+// since 491.ae.1, AE Game.cpp); a batch in flight answers nullptr (the caller
+// decodes into its own buffer instead).
 extern "C" const u8* Tethys_CelPeekAE(const u8* pSrc, u32 len)
 {
     const long i = Tethys_gSlzActive ? -1 : TethysCelLookup(pSrc, len);

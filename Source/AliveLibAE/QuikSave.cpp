@@ -261,8 +261,36 @@ const QuickSaveFlagTypeTable kQuickSaveFlagsTable = {
 ALIVE_VAR(1, 0x547794, QuickSaveFlagTypeTable, kObjectTypeAttributesTable_byte_547794, kQuickSaveFlagsTable);
 
 #if defined(TETHYS_AE_ZONE) && TETHYS_AE_ZONE
-extern "C" const char_type* Tethys_ZoneAddrMissing(const void* p);            // src/zone_ae.cxx (11.20 step 2)
+extern "C" const char_type* Tethys_ZoneSaveMissing(const char_type* key, const void* p); // src/zone_ae.cxx (11.20 step 2)
 extern "C" [[noreturn]] void Tethys_ZoneFatal(const char_type* what, const char_type* name);
+
+// SATURN 491.ae.1: the code-zone class of a record type, by its key in
+// tools/ae/ae_zone.py CLASSES. These seven are every CreateFromSaveState that
+// is linked in the zone (nm of the ELF: Glukkon, Scrab, ScrabSpawner, Paramite,
+// CrawlingSlig, MineCar, Greeter); the zone's guard answers "?" for one this
+// list forgets or misplaces. Why the class must be said and cannot be read
+// from the function's address: src/zone_ae.cxx, Tethys_ZoneSaveMissing.
+static const char_type* Tethys_ZoneKeyOfSaveType(u16 type)
+{
+    switch (static_cast<AETypes>(type))
+    {
+        case AETypes::eParamite_96:
+            return "para";
+        case AETypes::eScrab_112:
+        case AETypes::eScrabSpawner_113:
+            return "scrb";
+        case AETypes::eGlukkon_67:
+            return "gluk";
+        case AETypes::eCrawlingSlig_26:
+            return "crwl";
+        case AETypes::eMineCar_89:
+            return "mine";
+        case AETypes::eGreeter_64:
+            return "gret";
+        default:
+            return nullptr;
+    }
+}
 #endif
 
 #ifdef TETHYS_SATURN
@@ -288,7 +316,8 @@ void QuikSave_RestoreBlyData_D481890_4C9BE0(const u8* pSaveData)
         // AE_ENGINE_DECISION.md 11.20 step 2: a CreateFromSaveState of a class
         // of the code zone only runs while that class is in the zone.
         {
-            const char_type* pMissing = Tethys_ZoneAddrMissing(reinterpret_cast<const void*>(sQuicksaveLoadFunctionTable_560C34.mFns[*pSaveData2]));
+            const char_type* pMissing = Tethys_ZoneSaveMissing(Tethys_ZoneKeyOfSaveType(*pSaveData2),
+                                                               reinterpret_cast<const void*>(sQuicksaveLoadFunctionTable_560C34.mFns[*pSaveData2]));
             if (pMissing)
             {
                 Tethys_ZoneFatal("ZN save", pMissing);
@@ -342,19 +371,12 @@ void QuikSave_RestoreBlyData_D481890_4C9BE0(const u8* pSaveData)
             else
             {
                 // SATURN (AE_ENGINE_DECISION.md 11.20 step 1): a path that is not
-                // in the heap takes its state from the save into Map.cpp's table,
-                // in the same walk order, so the stream stays aligned.
-                s32 count = 0;
-                TethysPathEntry* pEntries = Tethys_PathTableSlice(i, &count);
-                for (s32 k = 0; k < count; k++)
-                {
-                    const u32 attr = pEntries[k].field_0_off_attr >> 14;
-                    if (attr == 1 || attr == 2)
-                    {
-                        pEntries[k].field_2_flags = *pSrcFlags++;
-                        pEntries[k].field_3_state = *pSrcFlags++;
-                    }
-                }
+                // in the heap takes its state from the save into Map.cpp's table.
+                // 491.ae.1: by the walk the loop above makes on a block, the
+                // saved End bit included (Map.cpp, Tethys_PathTableBly). Until
+                // then this comment said "in the same walk order, so the stream
+                // stays aligned": true of 114 of the 134 shipped saves only.
+                Tethys_PathTableBly(i, const_cast<u8**>(&pSrcFlags), nullptr, true);
             }
 #endif
         }
@@ -496,32 +518,10 @@ EXPORT void CCSTD Quicksave_SaveBlyData_4C9660(u8* pSaveBuffer)
             else
             {
                 // SATURN (AE_ENGINE_DECISION.md 11.20 step 1): a path that is not in
-                // the heap saves from Map.cpp's table, the same bytes in the same
-                // order as its block would give.
-                s32 count = 0;
-                const TethysPathEntry* pEntries = Tethys_PathTableSlice(i, &count);
-                for (s32 k = 0; k < count; k++)
-                {
-                    if (sTethysQsEnd && pSaveBuffer + 2 > sTethysQsEnd)
-                    {
-                        continue; // R3: never past the Quicksave
-                    }
-                    const u32 attr = pEntries[k].field_0_off_attr >> 14;
-                    u8 flags = pEntries[k].field_2_flags;
-                    if (attr == 1)
-                    {
-                        if (flags & TLV_Flags::eBit1_Created)
-                        {
-                            flags = static_cast<u8>(flags & ~(TLV_Flags::eBit1_Created | TLV_Flags::eBit2_Destroyed));
-                        }
-                    }
-                    else if (attr != 2)
-                    {
-                        continue; // type 0 ignored
-                    }
-                    *pSaveBuffer++ = flags;
-                    *pSaveBuffer++ = pEntries[k].field_3_state;
-                }
+                // the heap saves from Map.cpp's table, the bytes its block would
+                // give. 491.ae.1: by the same replayed walk as the restore
+                // (Map.cpp, Tethys_PathTableBly), which also keeps the R3 bound.
+                Tethys_PathTableBly(i, &pSaveBuffer, sTethysQsEnd, false);
             }
 #endif
         }

@@ -994,12 +994,16 @@ EXPORT void CC Game_Loop_467230()
 #ifdef TETHYS_SATURN
             // SATURN (Exoddus, src/glow_ae.cxx): a still Abe under dust that moved
             // is uploaded again with its light, and once more without it when the
-            // dust has gone. Before the prefetch: no slave batch is in flight.
+            // dust has gone. No slave batch is in flight here: the last one was
+            // closed by the present of the previous tick.
             Tethys_GlowTickAE();
-            // SATURN (R2's request, AO 445.ao.1 twin): hand the NEXT tick's cels
-            // to the slave SH-2, which decodes them while VRender and the OT walk
-            // run below.
-            Tethys_CelPrefetch();
+            // SATURN 491.ae.1: Tethys_CelPrefetch stood here (R2's request, AO
+            // 445.ao.1 twin) and its comment said the slave SH-2 "decodes them
+            // while VRender and the OT walk run below". True in Oddysee, where a
+            // cel is decoded in AnimateAll; no longer true here since 11.22
+            // moved the decode into vRender: the first cel drawn asks the cache
+            // (TethysCelFind), which closes the batch. It is posted after the
+            // draws now, below.
 #endif
         }
 #ifdef TETHYS_SATURN
@@ -1039,6 +1043,26 @@ EXPORT void CC Game_Loop_467230()
         // SATURN (U4 T13): the list length, one add at the exit (the walk stops
         // only on a null, which DynamicArray's swap-with-last forbids).
         Tethys_gDrawWalk += static_cast<u32>(gObjList_drawables_5C1124->Size());
+        // SATURN 491.ae.1: THE NEXT TICK'S CELS GO TO THE SLAVE SH-2 HERE, ONCE
+        // EVERYTHING IS DRAWN. Posted right after AnimateAll (above, until
+        // 490.ae.1) the batch was closed by the first cel a draw decoded:
+        //   [Mednafen 1.32.1 cem full, 490.ae.1 FR, no cartridge, 2026-12-06,
+        // MIP08C06] 4.5 cels posted a tick, 0.9 served, 3.0 dropped unreached.
+        // From here nothing asks the cel cache before the present: the FG1
+        // pieces, the screen manager and the OT walk decode nothing, and
+        // Tethys_PresentFrameOnce closes the batch before its first slSetSprite
+        // (src/sys_saturn.cxx), as it always did. The window is a part of the
+        // one Oddysee gives its slave (its draws and its walk), which is the
+        // one proven on a console.
+        //   The walk still sees what AnimateAll left (a draw changes neither a
+        // frame counter nor a frame), and "drawn since the last prefetch"
+        // (Tethys_CelSkipAE) now means drawn by the loop just above.
+        //   Same condition as AnimateAll: with a camera swapper up no frame
+        // advances, so there is no next cel to guess.
+        if (sNum_CamSwappers_5C1B66 <= 0)
+        {
+            Tethys_CelPrefetch();
+        }
 #endif
 
         // Render FG1's

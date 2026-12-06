@@ -54,7 +54,11 @@ BaseBomb* BaseBomb::ctor_423E70(FP x, FP y, s32 /*unused*/, FP scale)
     }
 
     field_DC_bApplyShadows &= ~1;
-    field_CC_sprite_scale = scale * FP_FromDouble(2.75);
+    // SATURN 491.ae.1 (AO 427.ao.7/8 twin): the blast cel ships at 827/1000, the
+    // scale carries the inverse (BaseAnimatedWithPhysicsGameObject.hpp). The
+    // offsets of the cel were shrunk with it, so VRender, which scales both,
+    // puts the blast where it was.
+    field_CC_sprite_scale = scale * FP_FromDouble(TETHYS_BOMB_SPRITE_SCALE);
     field_B8_xpos = x;
     field_BC_ypos = y;
 
@@ -135,7 +139,14 @@ void BaseBomb::vUpdate_424180()
                     field_B8_xpos,
                     field_BC_ypos,
                     20,
+#ifdef TETHYS_SATURN
+                    // SATURN 491.ae.1: the sparks keep the scale they had. They
+                    // took the bomb's sprite scale, which now carries the
+                    // blast cel's 1000/827 as well.
+                    field_f4_scale * FP_FromDouble(2.75),
+#else
                     field_CC_sprite_scale,
+#endif
                     BurstType::eBigRedSparks_3,
                     13);
             }
@@ -173,7 +184,11 @@ void BaseBomb::vUpdate_424180()
                     field_B8_xpos,
                     field_BC_ypos,
                     20u,
+#ifdef TETHYS_SATURN
+                    field_f4_scale * FP_FromDouble(2.75), // 491.ae.1: as in case 3
+#else
                     field_CC_sprite_scale,
+#endif
                     BurstType::eBigRedSparks_3,
                     13);
             }
@@ -190,7 +205,21 @@ void BaseBomb::vUpdate_424180()
             break;
     }
 
+    // SATURN 491.ae.1 (AO 427.ao.7 twin): 3 -> 1, THE FIDELITY TRADE ODDYSEE
+    // MADE. This second blast is the bomb's own animation, mirrored, at the same
+    // place, started this many frames later; both advance one frame a tick, so
+    // the two never share a cel and the cel cache cannot serve one from the
+    // other. Three frames apart is four consecutive cels held at once, which
+    // does not fit the 14,336 B ring beside the rest of the explosion
+    // (AliveLibCommon/TethysCelCache.hpp; a pre-shrunk cel is up to 3,520 B);
+    // one frame apart is two.
+    //   On screen: the mirrored blast appears two ticks earlier and the effect
+    // ends two ticks sooner. Put the 3 back to revert; nothing else reads it.
+#ifdef TETHYS_SATURN
+    if (field_20_animation.field_92_current_frame == 1)
+#else
     if (field_20_animation.field_92_current_frame == 3)
+#endif
     {
         const AnimRecord& rec = AnimRec(AnimId::Explosion_Mine);
         u8** ppRes = Add_Resource_4DC130(ResourceManager::Resource_Animation, rec.mResourceId);

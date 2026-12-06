@@ -197,18 +197,30 @@ extern const CameraSwapEffects kPathChangeEffectToInternalScreenChangeEffect_55D
 
 #ifdef TETHYS_SATURN
 // SATURN (AE_ENGINE_DECISION.md 11.20, step 1): the state of the TLVs of the
-// paths that are not in the heap (Map.cpp). One entry per TLV, in the walk
-// order of Quicksave_SaveBlyData_4C9660: the TLV's offset in its path's object
-// block (low 14 bits) and its quicksave attribute (top 2 bits), then its flags
-// and tlv_state bytes.
+// paths that are not in the heap (Map.cpp). One entry per TLV, in the order
+// Quicksave_SaveBlyData_4C9660 walks the path data as it ships (cells of the
+// index table, then each chain): the TLV's offset in its path's object block
+// (low 14 bits) and its quicksave attribute (top 2 bits), then its flags and
+// tlv_state bytes.
+//   491.ae.1: bit 7 of the flags byte is not the game's. It says "this TLV
+// ended its chain in the path data", and it is what the table's own walks
+// follow. The game's End_TLV_List (bit 2) is a flag like the two others: a
+// quicksave recorded on older path data moves it (Tethys_PathTableBly). No
+// flags byte of the shipped path data or of the shipped saves uses a bit above
+// bit 2 (measured 2026-12-06 over the 11 levels and the 134 saves).
 struct TethysPathEntry final
 {
     u16 field_0_off_attr;
     u8 field_2_flags;
     u8 field_3_state;
 };
+const u8 kTethysPathChainEnd = 0x80;
 // The entries of a path that is NOT resident, or nullptr (*pCount = 0).
 TethysPathEntry* Tethys_PathTableSlice(s32 pathId, s32* pCount);
 // Path::TLV_Reset_4DB8E0 for a path that is not resident.
 void Tethys_PathTableReset(s32 pathId, u32 tlvOffset, s16 hiFlags, s8 bSetCreated, s8 bSetDestroyed);
+// 491.ae.1: the quicksave's flag block for a path that is not resident, read
+// (bRestore) or written (never past pEnd when it is given) the way the PC
+// walks the path's block. *ppBuf moves past the pairs used. See Map.cpp.
+void Tethys_PathTableBly(s32 pathId, u8** ppBuf, const u8* pEnd, bool bRestore);
 #endif

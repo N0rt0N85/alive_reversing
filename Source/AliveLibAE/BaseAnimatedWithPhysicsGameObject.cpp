@@ -498,7 +498,8 @@ void BaseAnimatedWithPhysicsGameObject::DealDamageRect_4247A0(const PSX_RECT* pR
             {
                 if (objYPos >= top && objYPos <= bottom)
                 {
-                    if (field_CC_sprite_scale == (pObj->field_CC_sprite_scale * FP_FromDouble(2.75)))
+                    // SATURN 491.ae.1: the bomb's own constant, see its name in the header.
+                    if (field_CC_sprite_scale == (pObj->field_CC_sprite_scale * FP_FromDouble(TETHYS_BOMB_SPRITE_SCALE)))
                     {
                         pObj->VTakeDamage_408730(this);
                     }

@@ -384,7 +384,11 @@ static void TethysPrefetchOne(Animation* pAnim)
     sTethysCel[sTethysCelN - 1].job = job;
 }
 
-// The game loop, right after AnimateAll: hand the next tick's cels to the slave.
+// The game loop hands the next tick's cels to the slave. This said "right after
+// AnimateAll": that is where Oddysee's copy of this walk is called, and where
+// Exoddus called this one until 490.ae.1. Since 491.ae.1 Exoddus calls it after
+// the draws (AE Game.cpp): 11.22 moved the decode into vRender, so a batch
+// posted before the draws was closed by the first cel drawn.
 extern "C" void Tethys_CelPrefetch()
 {
     if (!Tethys_kSlzOn || Tethys_gSlzDead || Tethys_gDbufScratch == nullptr

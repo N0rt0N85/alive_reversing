@@ -167,7 +167,17 @@ EXPORT void CC New_Smoke_Particles_426C70(FP xpos, FP ypos, FP scale, s16 count,
 
             pParticle->field_C4_velx = (scale * FP_FromInteger(Math_RandomRange_496AB0(-10, 10))) / FP_FromInteger(10);
             pParticle->field_C8_vely = ((scale * velYCounter) * FP_FromInteger(Math_RandomRange_496AB0(50, 50))) / FP_FromInteger(100);
+#ifdef TETHYS_SATURN
+            // SATURN 491.ae.1 (AO 427.ao.7 twin): the puff's cels ship at 7/10
+            // (tools/ae/ae_rules.py, PRESCALE_CELS), the scale carries the
+            // inverse and the puff is the size on screen it always was. The
+            // growth a tick moves with it: it is in the same units, and
+            // correcting the start alone would let the puff grow 30 % too
+            // slowly.
+            pParticle->field_CC_sprite_scale = scale * FP_FromDouble(10.0 / 7.0);
+#else
             pParticle->field_CC_sprite_scale = scale;
+#endif
 
             if (scale == FP_FromInteger(1))
             {
@@ -178,7 +188,11 @@ EXPORT void CC New_Smoke_Particles_426C70(FP xpos, FP ypos, FP scale, s16 count,
                 pParticle->field_20_animation.field_C_render_layer = Layer::eLayer_Foreground_Half_17;
             }
 
+#ifdef TETHYS_SATURN
+            pParticle->field_F4_scale_amount = scale * FP_FromDouble(0.03 * 10.0 / 7.0);
+#else
             pParticle->field_F4_scale_amount = scale * FP_FromDouble(0.03);
+#endif
             pParticle->field_20_animation.field_10_frame_delay = static_cast<u16>((i + 3) / 2);
             if (Math_NextRandom() < 127)
             {

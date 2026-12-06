@@ -188,10 +188,17 @@ public:
     // pushed into pCamera->field_0, and field_30_flags bit 0 is set. bitsOnly
     // re-drives the background alone (a camera kept across a screen change, a
     // film that drew over NBG1): its field_0 already holds the chunks.
-    static void Tethys_StreamCamFile(Camera* pCamera, bool bitsOnly = false);
+    // SATURN 491.ae.1 (AO 485.ao.1 twin): bRefillFg1, with bitsOnly, also
+    // fabricates the FG1 chunks again and stops at the first chunk that is not
+    // one. For a camera kept across a screen change whose FG1 sources went back
+    // to the heap once its foreground was built (Map.cpp,
+    // Tethys_ReleaseFg1Sources: bits 2 and 3 of field_30_flags), and only
+    // for such a camera: on one that still holds them it would push them twice.
+    // A guard that has never run: see GoTo_Camera_481890.
+    static void Tethys_StreamCamFile(Camera* pCamera, bool bitsOnly = false, bool bRefillFg1 = false);
     // The same, for a camera whose field_1E_cam_name is not set (the boot
     // splash, Game.cpp, loads into a local Camera through LoadResourceFile).
-    static void Tethys_StreamCamFileNamed(Camera* pCamera, const char_type* pName, bool bitsOnly);
+    static void Tethys_StreamCamFileNamed(Camera* pCamera, const char_type* pName, bool bitsOnly, bool bRefillFg1 = false);
     // AO 446.ao.8: start the next screen's one-read stream at T0.
     static void Tethys_PrefetchCamFile(const char_type* pName);
     // src-facing probes of the private FIFO (extern "C" wrappers in the .cpp).

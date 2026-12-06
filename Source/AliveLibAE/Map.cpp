@@ -100,6 +100,8 @@ extern "C" volatile u32 Tethys_gFlipReads;
 // 446.ao.11: the camera GoTo_Camera already asked for (the block above its old
 // cameras' teardown); Load_Path_Items must not ask a second time.
 static Camera* sTethysAskedEarly = nullptr;
+// 491.ae.1: defined above Create_FG1s_480F10, with its banner.
+static void Tethys_ReleaseFg1Sources(Camera* pCamera);
 #endif
 
 
@@ -441,6 +443,15 @@ static s16 sTethysPathCount[kTethysPathSlots] = {};
 // block. One function, not a template per use: the HWRAM pool pays for code.
 // Returns the TLVs walked; *pOk goes false on an offset that does not fit or
 // does not meet the slice.
+//   491.ae.1: WHERE A CHAIN ENDS IS READ IN THE BLOCK ONLY WHILE THE BLOCK IS
+// THE DISC'S (eCount, eFill, at the level change). The two copies follow the
+// slice's own mark (kTethysPathChainEnd), because the block's End_TLV_List bit
+// is a flag a quicksave can move: restored from a demo save recorded on older
+// path data, MIPATH08's block had that bit on the fifth TLV of MIP08C21's
+// twelve [Mednafen, 490.ae.1, read in a save state]. Until then both copies
+// asked Path::Next_TLV, which reads that bit, so filing such a block stopped
+// short of its slice ("PG file", by this function's own count) and handing a
+// slice back wrote the moved bit and then walked by it.
 enum class TethysPathWalk : s32
 {
     eCount,
@@ -482,22 +493,31 @@ static s32 Tethys_PathWalk(LevelIds level, s32 pathId, u8* pPathRes, TethysPathW
             {
                 const u32 attr = Tethys_QuicksaveTlvAttr(static_cast<s32>(pTlv->field_4_type.mType)) & 3u;
                 e[n].field_0_off_attr = static_cast<u16>(off | (attr << 14));
-                e[n].field_2_flags = pTlv->field_0_flags.Raw().all;
+                e[n].field_2_flags = static_cast<u8>((pTlv->field_0_flags.Raw().all & 0x7Fu)
+                                                     | (pTlv->field_0_flags.Get(TLV_Flags::eBit3_End_TLV_List) ? kTethysPathChainEnd : 0u));
                 e[n].field_3_state = pTlv->field_1_tlv_state;
             }
             else if (n >= count || (e[n].field_0_off_attr & 0x3FFFu) != off)
             {
                 *pOk = false;
             }
-            else if (mode == TethysPathWalk::eToTable)
-            {
-                e[n].field_2_flags = pTlv->field_0_flags.Raw().all;
-                e[n].field_3_state = pTlv->field_1_tlv_state;
-            }
             else
             {
-                pTlv->field_0_flags.Raw().all = e[n].field_2_flags;
-                pTlv->field_1_tlv_state = e[n].field_3_state;
+                // 491.ae.1: the slice says where the chain ends, see the banner.
+                const bool bChainEnd = (e[n].field_2_flags & kTethysPathChainEnd) != 0;
+                if (mode == TethysPathWalk::eToTable)
+                {
+                    e[n].field_2_flags = static_cast<u8>((pTlv->field_0_flags.Raw().all & 0x7Fu) | (bChainEnd ? kTethysPathChainEnd : 0u));
+                    e[n].field_3_state = pTlv->field_1_tlv_state;
+                }
+                else
+                {
+                    pTlv->field_0_flags.Raw().all = static_cast<u8>(e[n].field_2_flags & 0x7Fu);
+                    pTlv->field_1_tlv_state = e[n].field_3_state;
+                }
+                n++;
+                pTlv = bChainEnd ? nullptr : reinterpret_cast<Path_TLV*>(reinterpret_cast<u8*>(pTlv) + pTlv->field_2_length);
+                continue;
             }
             n++;
             pTlv = Path::Next_TLV_4DB6A0(pTlv);
@@ -553,6 +573,104 @@ void Tethys_PathTableReset(s32 pathId, u32 tlvOffset, s16 hiFlags, s8 bSetCreate
         }
         Tethys_gPathPageLate++;
     }
+}
+
+// 491.ae.1: THE QUICKSAVE'S FLAG BLOCK FOR A PATH THAT IS NOT RESIDENT, THE
+// PC'S WALK REPLAYED ON THE SLICE.
+//   What the PC does (QuikSave.cpp, both directions): it walks the path's block
+// cell by cell; a TLV of attribute 1 or 2 takes its pair from the save, or
+// gives it; then Path::Next_TLV reads THAT TLV's flags as they now are. So on a
+// restore the SAVED End_TLV_List bit ends the cell, and a saved pair without it
+// lets the walk run on into the next TLV in memory, which belongs to another
+// cell and is written again when that cell's turn comes.
+//   What this did until 490.ae.1 (QuikSave.cpp, the two `else` branches): one
+// pair per attribute 1/2 entry of the slice, in slice order. The same bytes
+// only when the save's End bits are the path data's. They are for a save made
+// by this game on this disc, and for 114 of the 134 saves the game ships. The
+// other 20 were recorded on older path data: NXTP0000 and NXTP0001 (the
+// path-skip cheat into the Mines) and 13 demo saves, ATTR0000 to 0008, 0013,
+// 0020, 0021 and 0027, which are the first ten entries of the Demos page. The
+// stream then reached the demo's own path a few bytes off (6 for the Mines)
+// and its block took its neighbours' flags.
+//   On screen [Mednafen, 490.ae.1 ES, no cartridge, 2026-12-06]: "Mudokons 3"
+// (MIP08C21) loads and never plays. The DemoSpawnPoint is the eighth TLV of a
+// chain cut after the fifth, DemoPlayback is never made, Abe stands there under
+// the player's pad with gAttract still up, so START does not pause, and the
+// menu had not come back after 202 s. By the same arithmetic "Blind Mudokons 2",
+// "Minecar" and "Fleeches" do the same, "Mudokons 1", "Mudokons 2", "Flying
+// Slig" and "Blind Mudokons 1" play on a path whose objects are not the PC's,
+// and the idle demos stop at their third [model, not run].
+//   The slice has what the replay needs: its entries are in the order of the
+// path data's chains and carry where each chain ended there
+// (kTethysPathChainEnd), so "the next TLV in memory" is the next entry inside a
+// chain and the entry with the next higher offset past the end of one (the TLV
+// region is tiled by its chains: tools/ae/ae_path_convert.py walk_tlvs refuses
+// a path that is not). Each step moves to a higher offset: it ends.
+//   PROVED BEFORE IT WAS WRITTEN, on the PC files: this walk and the PC's give
+// the same bytes used after every path, the same state of every TLV and the
+// same bytes for a save made right after, for the 134 shipped saves, with the
+// save's own path resident (the engine's case) and with none; the old walk does
+// for the 114. Never run on a console.
+void Tethys_PathTableBly(s32 pathId, u8** ppBuf, const u8* pEnd, bool bRestore)
+{
+    s32 count = 0;
+    TethysPathEntry* e = Tethys_PathTableSlice(pathId, &count);
+    u8* p = *ppBuf;
+    for (s32 first = 0; first < count; first++)
+    {
+        // One cell: from its first TLV, as far as the flags the game reads go.
+        for (s32 i = first; i >= 0 && i < count;)
+        {
+            const u32 attr = e[i].field_0_off_attr >> 14;
+            u8 flags = static_cast<u8>(e[i].field_2_flags & 0x7Fu);
+            if (attr == 1 || attr == 2)
+            {
+                if (bRestore)
+                {
+                    flags = static_cast<u8>(*p++ & 0x7Fu);
+                    e[i].field_2_flags = static_cast<u8>((e[i].field_2_flags & kTethysPathChainEnd) | flags);
+                    e[i].field_3_state = *p++;
+                }
+                else if (!pEnd || p + 2 <= pEnd) // R3: never past the Quicksave
+                {
+                    u8 out = flags;
+                    if (attr == 1 && (out & TLV_Flags::eBit1_Created))
+                    {
+                        out = static_cast<u8>(out & ~(TLV_Flags::eBit1_Created | TLV_Flags::eBit2_Destroyed));
+                    }
+                    *p++ = out;
+                    *p++ = e[i].field_3_state;
+                }
+            }
+            if (flags & TLV_Flags::eBit3_End_TLV_List)
+            {
+                break;
+            }
+            if (!(e[i].field_2_flags & kTethysPathChainEnd))
+            {
+                i++;
+                continue;
+            }
+            // Past the end of its chain: the next TLV in memory, if there is one.
+            const u32 off = e[i].field_0_off_attr & 0x3FFFu;
+            s32 next = -1;
+            for (s32 k = 0; k < count; k++)
+            {
+                const u32 o = e[k].field_0_off_attr & 0x3FFFu;
+                if (o > off && (next < 0 || o < (e[next].field_0_off_attr & 0x3FFFu)))
+                {
+                    next = k;
+                }
+            }
+            i = next;
+        }
+        // The next cell starts after the entry that ended this chain on the disc.
+        while (first < count && !(e[first].field_2_flags & kTethysPathChainEnd))
+        {
+            first++;
+        }
+    }
+    *ppBuf = p;
 }
 
 // Copy between a resident block and its slice, the offsets checked on the way.
@@ -1592,6 +1710,32 @@ void Map::GoTo_Camera_481890()
 #endif
     Map::Load_Path_Items_482C10(field_2C_camera_array[0], LoadMode::ConstructObject_0);
 #ifdef TETHYS_SATURN
+    // SATURN 491.ae.1 (AO 485.ao.1 twin): A CAMERA KEPT ACROSS THE CHANGE GETS
+    // ITS FG1 SOURCES BACK. Create_Camera_4829E0 hands the same Camera over when
+    // the change lands on the screen it left, bit 0 still set, so
+    // Load_Path_Items above streamed nothing; its FG1 objects died at
+    // VScreenChanged and its sources went back to the heap when they were
+    // built (Tethys_ReleaseFg1Sources, bit value 4). The refresh paints the
+    // background again and fabricates the FG1 chunks for the Create_FG1s below;
+    // the Anim, Font and Demo chunks the camera still owns are not touched.
+    // A camera built for this change streamed in full just above and carries
+    // no bit value 4, and neither does a screen without a foreground.
+    //   THIS BRANCH IS A GUARD, AND IT HAS NEVER RUN. No change found in
+    // Exoddus keeps its camera: SetActiveCam_480D30 refuses the current camera
+    // unless forced, a forced change (a quiksave loaded, a death) frees every
+    // camera above ("Free all cameras", field_8_force_load), and the
+    // neighbours a PC camera is usually kept from are not built here.
+    //   [Mednafen, MIP01C04, START+Y then START+Z, 2026-12-06] the same reload
+    // on 490.ae.1 and with this change: lf 1105 ms, 148 KB, 3 reads on both,
+    // the picture identical outside the overlay, the heap identical before and
+    // after (548,480 B used) with no FG1 source left in it.
+    //   Without the guard a kept camera would build no foreground at all, with
+    // no message. (Oddysee tests its respawn marker, bit value 2, as well;
+    // Exoddus has none.)
+    if (field_2C_camera_array[0] && (field_2C_camera_array[0]->field_30_flags & 4))
+    {
+        ResourceManager::Tethys_StreamCamFile(field_2C_camera_array[0], true, true);
+    }
     // 426.ao.2: q0 from lo's own T0 (stamped in FlipEnd, inside the stream above).
     Tethys_gFlipQ[0] = (Tethys_RawTicks() - Tethys_gFlipPostRaw0) / 208u;
     u32 qT = Tethys_RawTicks();
@@ -1640,6 +1784,7 @@ void Map::GoTo_Camera_481890()
     Create_FG1s_480F10();
 
 #ifdef TETHYS_SATURN
+    Tethys_ReleaseFg1Sources(field_2C_camera_array[0]); // 491.ae.1, see its banner
     // 425.ao.10/bt1044-1047/bt1069: q3, then lo (the whole tail since FlipEnd),
     // lc (the flip's CD time), lk and nr, all over the same window, closed
     // before the rare film branches below.
@@ -1793,6 +1938,60 @@ s16 Map::GetOverlayId_480710()
     // TODO: Probably need to redo field_C data as 1 bytes instead of a word
     return Path_Get_Bly_Record_460F30(field_A_level, field_C_path)->field_C_overlay_id & 0xFF;
 }
+
+#ifdef TETHYS_SATURN
+// SATURN 491.ae.1 (AO 485.ao.1 twin): THE FG1 SOURCE GOES BACK TO THE HEAP ONCE
+// THE FOREGROUND IS BUILT. FG1::ctor_499FC0 sends every piece to the VRAM model
+// (Vram_alloc + IRenderer::Upload, FG1.cpp Convert_Chunk_To_Render_Block) and
+// keeps no pointer into the source, which it only locks for the length of the
+// construction. Its one other reader would be a later Create_FG1s_480F10 on the
+// SAME camera (FG1::vScreenChanged kills every FG1 at every screen change); no
+// change found in Exoddus keeps its camera, and the guard in
+// GoTo_Camera_481890, right after Load_Path_Items, streams the chunks again
+// if one ever does. Until now the source stayed in the resource heap for the
+// whole stay on a screen: 134,304 B on the Demos page of the menu (STP01C30),
+// 17,276 B on its main page, 9,544 B on MIP01C04.
+//   [Mednafen, 2026-12-06] the Demos page: 159,908 B free where 490.ae.1 had
+// 25,552; MIP01C04: 548,480 B used where 490.ae.1 had 558,024. Never run on
+// a console.
+//   This does not help the arrival (the source is still there while the
+// screen's objects are built, the menu's included); it gives the bytes back
+// for whatever is asked for DURING the stay.
+//   Two bits of field_30_flags, both started at 0 by Camera::ctor_480DD0:
+//   - bit 3 (value 8): the record of this camera carries at least one FG1
+//     chunk. Set by the stream at the chunk's header, whether the heap took
+//     the chunk or refused it (ResourceManager.cpp, Tethys_StreamCamFileNamed).
+//   - bit 2 (value 4): the array holds no FG1 source any more, the record has
+//     some. Set here, cleared by the stream when it pushes one. A screen
+//     without a foreground never gets it; a screen whose chunk the heap
+//     refused at arrival gets it.
+static void Tethys_ReleaseFg1Sources(Camera* pCamera)
+{
+    if (!pCamera)
+    {
+        return;
+    }
+    for (s32 i = 0; i < pCamera->field_0.Size(); i++)
+    {
+        u8** ppRes = pCamera->field_0.ItemAt(i);
+        if (!ppRes || !*ppRes)
+        {
+            continue;
+        }
+        if (ResourceManager::Get_Header_49C410(ppRes)->field_8_type == ResourceManager::Resource_FG1)
+        {
+            // The pair Camera::dtor_480E00 does: one free, one removal, so the
+            // dtor finds nothing left to free twice.
+            ResourceManager::FreeResource_49C330(ppRes);
+            i = pCamera->field_0.RemoveAt(i);
+        }
+    }
+    if (pCamera->field_30_flags & 8)
+    {
+        pCamera->field_30_flags |= 4;
+    }
+}
+#endif
 
 void Map::Create_FG1s_480F10()
 {

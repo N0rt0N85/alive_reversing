@@ -8,6 +8,23 @@
 #include "Map.hpp"
 #include "PathData.hpp"
 
+// SATURN 491.ae.1 (AO 427.ao.8 twin): ONE NAME FOR THE MINE BLAST'S SCALE,
+// BECAUSE TWO SITES HAVE TO AGREE ON IT. The blast cels (Explosion_Mine, chunk
+// 300) ship pre-shrunk to 827/1000 (tools/ae/ae_rules.py, PRESCALE_CELS), so
+// BaseBomb::ctor_423E70 draws them at 2.75 * 1000/827 and the blast is the size
+// on screen it always was. That same number is the plane test of the damage:
+// DealDamageRect_4247A0 (BaseAnimatedWithPhysicsGameObject.cpp) hurts an object
+// only when the bomb's sprite scale EQUALS the object's times this constant.
+// Oddysee moved one side alone in 427.ao.7 and its mines stopped hurting
+// anything (AliveLibAO/BaseBomb.cpp, the banner above its copy of this name).
+// Both sides read the name, so the equality stays exact in fixed point: the
+// same FP multiply on equal operands.
+#ifdef TETHYS_SATURN
+#define TETHYS_BOMB_SPRITE_SCALE (2.75 * 1000.0 / 827.0)
+#else
+#define TETHYS_BOMB_SPRITE_SCALE 2.75
+#endif
+
 namespace AETest::TestsBaseAnimatedWithPhysicsGameObject {
 void BaseAnimatedWithPhysicsGameObjectTests();
 }

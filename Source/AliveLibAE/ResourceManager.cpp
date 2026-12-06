@@ -2988,13 +2988,16 @@ void ResourceManager::Tethys_PrefetchCamFile(const char_type* pName)
     }
 }
 
-void ResourceManager::Tethys_StreamCamFile(Camera* pCamera, bool bitsOnly)
+void ResourceManager::Tethys_StreamCamFile(Camera* pCamera, bool bitsOnly, bool bRefillFg1)
 {
-    Tethys_StreamCamFileNamed(pCamera, pCamera->field_1E_cam_name, bitsOnly);
+    Tethys_StreamCamFileNamed(pCamera, pCamera->field_1E_cam_name, bitsOnly, bRefillFg1);
 }
 
-void ResourceManager::Tethys_StreamCamFileNamed(Camera* pCamera, const char_type* pName, bool bitsOnly)
+void ResourceManager::Tethys_StreamCamFileNamed(Camera* pCamera, const char_type* pName, bool bitsOnly, bool bRefillFg1)
 {
+    // SATURN 491.ae.1: the refill is a variant of the refresh, never of a full
+    // stream (see the declaration).
+    bRefillFg1 = bRefillFg1 && bitsOnly;
     Tethys_NoteCamLoad(pName);  // bt993: name the screen for the wedge fatal
     Tethys_FlipStreamMark();    // 446.ao.7: row 20 `h` ends here
     LvlFileRecord* pRec = sLvlArchive_5BC520.Find_File_Record_433160(pName);
@@ -3098,7 +3101,7 @@ void ResourceManager::Tethys_StreamCamFileNamed(Camera* pCamera, const char_type
             rd.Read(palBuf, 512);
             Tethys_CamStreamPalette(palBuf);
             rd.Pixels(0, payloadLen - 4u - 512u); // 76,800 -> VDP2, never heaped
-            if (bitsOnly)
+            if (bitsOnly && !bRefillFg1)
             {
                 // A refresh of a camera that keeps its chunks (a film drew over
                 // NBG1): Bits is always first, upload it and STOP. Re-pushing the
@@ -3115,9 +3118,20 @@ void ResourceManager::Tethys_StreamCamFileNamed(Camera* pCamera, const char_type
         }
         else
         {
-            if (bitsOnly)
+            if (bitsOnly && !bRefillFg1)
             {
                 Tethys_NamedFatal("CAM refresh: Bits not first ", pName);
+            }
+            if (bRefillFg1 && hdr.field_8_type != Resource_FG1)
+            {
+                // SATURN 491.ae.1 (AO 485.ao.1 twin): the refill stops at the
+                // first chunk past the FG1s (record order Bits, [FG1...],
+                // [Anim/Font/Demo], End!). The camera still owns those, so
+                // fabricating them again would free them twice in
+                // Camera::dtor_480E00. A clean end of the walk: the common exit
+                // below closes the read.
+                sawEnd = true;
+                break;
             }
             // Fabricate the heap chunk exactly as Move_Resources would place it:
             // type and id from the record's header, ref 1, one push into the
@@ -3129,6 +3143,13 @@ void ResourceManager::Tethys_StreamCamFileNamed(Camera* pCamera, const char_type
             // is read through palBuf (spent once Bits is loaded) so the stream
             // and a cache mirror stay aligned.
             const bool bFg1 = hdr.field_8_type == Resource_FG1;
+            if (bFg1)
+            {
+                // SATURN 491.ae.1: this record carries a foreground (bit 3,
+                // value 8), taken or refused below. Map.cpp,
+                // Tethys_ReleaseFg1Sources reads it.
+                pCamera->field_30_flags |= 8;
+            }
             u8** ppRes = Alloc_New_Resource_ImplEx(hdr.field_8_type, hdr.field_C_id, payloadLen, false,
                                                    BlockAllocMethod::eFirstMatching, true, !bFg1);
             if (!ppRes)
@@ -3148,6 +3169,12 @@ void ResourceManager::Tethys_StreamCamFileNamed(Camera* pCamera, const char_type
                     break; // truncated payload: do NOT commit; fatal below
                 }
                 pCamera->field_0.Push_Back_40CAF0(ppRes);
+                if (bFg1)
+                {
+                    // SATURN 491.ae.1: the array holds an FG1 source again
+                    // (Map.cpp, Tethys_ReleaseFg1Sources sets the bit back).
+                    pCamera->field_30_flags &= ~4;
+                }
             }
         }
 

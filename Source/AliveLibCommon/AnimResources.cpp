@@ -1345,10 +1345,12 @@ constexpr CombinedAnimRecord kAnimRecords[] = {
     // SATURN 427.ao.7: the AO half's cap follows the pre-shrunk cel (61x44 * 7/10
     // = 42x30). This is what sizes the per-puff VRAM rect, so it is where the
     // saving actually lands: 1,408 -> 720 B, times every live puff, times two for
-    // the animated-slot back buffer. The AE half names a different table (5084,
-    // a different chunk) and is untouched.
+    // the animated-slot back buffer.
+    // SATURN 491.ae.1: the AE half follows too (its table is 5084, in Exoddus's
+    // own copy of chunk 354, pre-shrunk by tools/ae/ae_rules.py PRESCALE_CELS).
+    // Until then this comment said the AE half was untouched.
     {AnimId::SquibSmoke_Particle,
-        {"SQBSMK.BAN", 5084, 61, 44, kSquibSmokeResID, PalId::Default},
+        {"SQBSMK.BAN", 5084, 42, 30, kSquibSmokeResID, PalId::Default},
         {"SQBSMK.BAN", 4108, 42, 30, AO::kSquibSmokeAOResID, PalId::Default}},
     {AnimId::Explosion_Rocks, {"DEBRIS00.BAN", 6484, 71, 36, kDebrisID00ResID, PalId::Default}, kNullAnimDetails},
     {AnimId::Explosion_Sticks, {"STICK.BAN", 1704, 49, 29, kStickGibResID, PalId::Default}, kNullAnimDetails},
@@ -1510,7 +1512,10 @@ constexpr CombinedAnimRecord kAnimRecords[] = {
         {"EXPLO2.BAN", 51156, 202, 91, kExplo2ResID, PalId::Default},
         {"EXPLO2.BAN", 27376, 200, 91, AO::kExplo2AOResID, PalId::Default}},
     {AnimId::Explosion_Mine, 
-        {"EXPLODE.BND", 51588, 214, 49, kBgexpldResID, PalId::Default},
+        // SATURN 491.ae.1: 214x49 -> 176x40, as the AO half below and for the
+        // same reason (Exoddus's chunk 300 ships at 827/1000 since
+        // tools/ae/ae_rules.py PRESCALE_CELS names it).
+        {"EXPLODE.BND", 51588, 176, 40, kBgexpldResID, PalId::Default},
         // SATURN 427.ao.8: the AO half's cap follows the pre-shrunk cel (214x49 *
         // 827/1000 = 176x40, and the largest cel IS the cap here, measured).
         // 176 is the point of the odd factor: sat_tex_w(176) = 88 exactly, so the
@@ -1518,8 +1523,8 @@ constexpr CombinedAnimRecord kAnimRecords[] = {
         // Animation_Init_417FD0 sizes the VRAM rect from these two bytes, so
         // leaving them would claim 5,488 B per rect for 2,720 B of picture -- and
         // the renderer would count every upload as oversized against its
-        // vram_alloc contract. The AE half above is untouched: it names a
-        // different table (51588), in a different chunk, and AE does not run.
+        // vram_alloc contract. (This comment said the AE half above was
+        // untouched and that AE does not run: true until 491.ae.1.)
         {"EXPLODE.BND", 51600, 176, 40, AO::kBgexpldAOResID, PalId::Default}},
 
     {AnimId::Explosion_Small, { "SMEXP.BAN", 14108, 99, 46, kSmallExplo2ResID, PalId::Default}, kNullAnimDetails },
