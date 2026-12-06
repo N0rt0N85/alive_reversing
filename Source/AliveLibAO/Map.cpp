@@ -881,7 +881,13 @@ void Map::ScreenChange_4444D0()
     // 310.ao.1: the level is passed IN rather than sampled by the seam --
     // the flip ramp it gates is consumed several frames later, by which
     // time field_0_current_level may already be the next one.
-    Tethys_OnScreenChange(field_0_current_level == LevelIds::eMenu_0 ? 1 : 0,
+    // 486.ao.2: 2 when the change LEAVES the menu level (the Loading page to a
+    // game screen, field_A_level being the level asked for), 1 for a menu page
+    // to a menu page. The seam paints the first room under black for 2
+    // (renderer_saturn.cxx, sFlipLeavesMenu); every other test there is != 0.
+    Tethys_OnScreenChange(field_0_current_level == LevelIds::eMenu_0
+                              ? (field_A_level == LevelIds::eMenu_0 ? 1 : 2)
+                              : 0,
                           static_cast<s32>(field_10_screenChangeEffect));
     // SATURN 446.ao.8: start the new screen's .CAM read NOW, under the teardown
     // and the heap compaction below (measurement at

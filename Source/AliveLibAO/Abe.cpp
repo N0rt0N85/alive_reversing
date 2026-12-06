@@ -2139,8 +2139,28 @@ s16 Abe::DoGameSpeak_42F5C0(u16 input)
     }
 
 #if ORIGINAL_PS1_BEHAVIOR // OG Change - Faster check for GameSpeak
-    const bool leftGameSpeakPressed = (input & eLeftGamespeak);
-    const bool rightGameSpeakPressed = (input & eRightGameSpeak);
+    bool leftGameSpeakPressed = (input & eLeftGamespeak);
+    bool rightGameSpeakPressed = (input & eRightGameSpeak);
+#ifdef TETHYS_SATURN
+    // SATURN (486.ao.1): A RECORDING SPEAKS BY THE ORIGINAL'S RULE. `input` is
+    // the press EDGES gathered since the verb's (Motion_0_Idle, then
+    // Motion_58_ToSpeak), so the two lines above ask for the bank button's edge
+    // on the verb's tick or after it. The live pad gives exactly that (the bank
+    // button sends nothing alone, src/sys_saturn.cxx SaturnPadToAEInput). A
+    // demo record is a PSX pad's: L1 or L2 goes down first, the verb a few
+    // ticks later, on 46 of the 47 phrases of the thirty PLAYBK records
+    // (measured on the PC S1.LVL). Every one of them was dropped: Abe said
+    // nothing in any demo, and whoever was meant to answer did not. Seen on
+    // console in demo 12 (Paramonia, F1P01C03, Romain, 2026-12-06): no "follow
+    // me", Elum stays a step behind, and the UP that mounts him on the PS1 is
+    // a hoist in place, twice. During a replay the test is the original's, the
+    // #else branch below: the bank button DOWN when Motion_58 ends.
+    if (Input().IsDemoPlaying_4334A0())
+    {
+        leftGameSpeakPressed = Input().IsAnyPressed(sInputKey_LeftGameSpeakEnabler_4C65B8);
+        rightGameSpeakPressed = Input().IsAnyPressed(sInputKey_RightGameSpeakEnabler_4C65DC);
+    }
+#endif
 #else
     const bool leftGameSpeakPressed = Input().IsAnyPressed(sInputKey_LeftGameSpeakEnabler_4C65B8);
     const bool rightGameSpeakPressed = Input().IsAnyPressed(sInputKey_RightGameSpeakEnabler_4C65DC);
