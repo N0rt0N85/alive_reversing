@@ -1289,6 +1289,41 @@ void Map::GoTo_Camera_481890()
                 SND_Reset_4C9FB0();
             }
 
+#ifdef TETHYS_SATURN
+            // SATURN 490.ae.1: ON THE WAY BACK TO THE MENU THE ANIM AND PALT
+            // LEFTOVERS GO HERE, BEFORE THE PATH IS LOCKED. Upstream sweeps them
+            // further down (field_CE_free_all_anim_and_palts, set by the end of
+            // a demo, the credits and the pause menu's quit), after the path and
+            // the sequences of the new level were loaded and locked ABOVE them.
+            // The hole the sweep leaves is then shut under blocks the compactor
+            // steps over, and the menu's one big ask (ABESPEAK.BAN, staged as a
+            // single 475,136 B block) cannot use it.
+            //   [Mednafen 1.32.1, 478.ae.5 FR, no cartridge, 2026-12-06] heap
+            // read from a save state at "TETHYS FATAL: wz STP01C30 464k", back
+            // from a demo: the path block locked at +86,328 with 42,696 B of
+            // swept animations under it, 777,052 B left above for the page's
+            // foreground source (134,304), ABESPEK2 (169,828) and the staging
+            // block: 2,216 B short even with nothing else in the way. With the
+            // sweep here and the compaction just below, the path locks right
+            // above what really stays under it (the loading icon and the archive
+            // index). The upstream sweep still runs at its place and finds
+            // nothing: no Anim or Palt block is made in between (the archive
+            // index, the path, the sound bank and its sequences).
+            //   [Mednafen 1.32.1, test disc of this tree, FR, no cartridge,
+            // 2026-12-06] the path block locks at +10,808 instead of +86,328;
+            // back from a demo of the demo page the run is 500,340 B when
+            // ABESPEAK.BAN is asked for, 25,204 B to spare; back from an idle
+            // demo and from the pause menu's quit the main menu's heap is the
+            // boot one plus 52 B (149,860 B free against 149,912). Never run on
+            // a console.
+            //   Menu only: a level reached from the credits keeps the order it
+            // always had.
+            if (field_CE_free_all_anim_and_palts && field_A_level == LevelIds::eMenu_0)
+            {
+                ResourceManager::Free_Resource_Of_Type_49C6B0(ResourceManager::Resource_Animation);
+                ResourceManager::Free_Resource_Of_Type_49C6B0(ResourceManager::Resource_Palt);
+            }
+#endif
             ResourceManager::Reclaim_Memory_49C470(0);
         }
 

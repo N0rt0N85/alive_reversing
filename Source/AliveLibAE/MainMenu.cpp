@@ -695,7 +695,35 @@ MainMenuController* MainMenuController::ctor_4CE9A0(Path_TLV* /*pTlv*/, TlvItemI
     field_F4_resources.field_0_resources[MenuResIds::eUnknown] = nullptr;
     field_F4_resources.field_0_resources[MenuResIds::eAbeSpeak] = nullptr;
 
+#ifdef TETHYS_SATURN
+    // SATURN 490.ae.1: THE DEMO LIST IS REBORN WITHOUT THE DOOR AND THE INTRO,
+    // as the film list already is. A demo chosen on the demo page comes back to
+    // that page (DemoPlayback -> eDemoSelectionCam) and the menu is built again
+    // there; upstream then loads ABEINTRO.BAN and STDOOR.BAN for an entry it
+    // never plays: Set_Anim(eAbe_EnterThroughDoor) below is for eMainMenuCam
+    // only, and a menu that WALKED to this page holds neither any more (Update
+    // frees both once played, cases eAbe_EnterThroughDoor / 2). On the PC they
+    // are 50 KB of nothing; here they killed the page.
+    //   [Mednafen 1.32.1, 478.ae.5 FR, no cartridge, 2026-12-06] every demo
+    // chosen on that page ended on "TETHYS FATAL: wz STP01C30 464k",
+    // us445536/904392 fr458856 mx440800, 7 times of 7 (natural end or stopped
+    // by a button). Heap read from a save state: STDOOR.BAN (Anim 8001,
+    // 32,120 B) sat in the one free run that can take the 475,136 B staging
+    // block of ABESPEAK.BAN asked for below, and ABEINTRO.BAN (Anim 131,
+    // 18,340 B) under the locked path blocks.
+    //   Not enough alone: without them that run is 472,920 B, 2,216 short. The
+    // other half is in Map::GoTo_Camera_481890 (the Anim and Palt leftovers go
+    // before the path is locked).
+    //   [Mednafen 1.32.1, test disc of this tree, FR, no cartridge, 2026-12-06]
+    // with both halves the list comes back (a demo stopped by a button, a demo
+    // left to its end), the run is 500,340 B when ABESPEAK.BAN is asked for
+    // (25,204 B to spare) and 25,552 B stay free once it is in, against
+    // 25,604 B for a menu that walked to this page. Never run on a console.
+    if (gMap_5C3030.field_4_current_camera == MainMenuCams::eCheatMenu_SelectFMVCam
+        || gMap_5C3030.field_4_current_camera == MainMenuCams::eDemoSelectionCam)
+#else
     if (gMap_5C3030.field_4_current_camera == MainMenuCams::eCheatMenu_SelectFMVCam)
+#endif
     {
         field_F4_resources.field_0_resources[MenuResIds::eAbeIntro] = nullptr;
         field_F4_resources.field_0_resources[MenuResIds::eMenuDoor] = nullptr;
