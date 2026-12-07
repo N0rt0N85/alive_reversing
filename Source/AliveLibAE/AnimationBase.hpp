@@ -88,6 +88,13 @@ enum AnimFlags
     eTethysPending = 0x4000000,
     eTethysSeen = 0x8000000,
     eTethysUpFail = 0x10000000,
+    // SATURN 497.ae.1: a Blood object's animation (Animation::Tethys_MarkBlood).
+    // Its cel is composed at each upload (src/blood_scatter.cxx), so it is never
+    // served from the cel cache, never enters it and is never posted to the
+    // slave. A flag and not Oddysee's block address: Init zeroes the flags, so
+    // it can only be set on an animation Blood itself built, and nothing goes
+    // stale when the heap moves the block or a level frees it.
+    eTethysBlood = 0x20000000,
 #endif
 
     // Bit 26-32 = Nothing?

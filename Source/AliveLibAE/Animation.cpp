@@ -64,6 +64,8 @@ extern "C" {
 unsigned int Tethys_gPalSkip = 0;
 }
 // AE_ENGINE_DECISION.md 11.22, textures for what is drawn (src/renderer_saturn.cxx).
+// 497.ae.1: src/blood_scatter.cxx, four droplets placed in a Blood cel's box.
+extern "C" void Tethys_BloodScatter(unsigned char* pDst, int psxW, int psxH, int dstCap, unsigned int objSeed, unsigned int frameSeed);
 extern "C" int Tethys_TexSlotLive(s16 x, s16 y);
 extern "C" void Tethys_TexSlotEvictable(s16 x, s16 y);
 extern "C" u32 Tethys_gUploadDrawn;
@@ -78,15 +80,20 @@ unsigned int Tethys_gUploadDrawnFail = 0;
 // 11.22: an animation drawn through vRender and not drawn since its last
 // prefetch is off screen: its frames wait for a draw, so its next cel is not
 // posted to the slave, and the scratch keeps the cels the screen needs.
+// 497.ae.1: nor is the next cel of a Blood animation (eTethysBlood): it is
+// composed at its upload and never comes from the cache (UploadTexture).
 static inline bool Tethys_CelSkipAE(AnimationBase* p)
 {
     const bool bSeen = p->field_4_flags.Get(AnimFlags::eTethysSeen);
     p->field_4_flags.Clear(AnimFlags::eTethysSeen);
-    return p->field_4_flags.Get(AnimFlags::eTethysDrawn) && !bSeen;
+    return (p->field_4_flags.Get(AnimFlags::eTethysDrawn) && !bSeen) || p->field_4_flags.Get(AnimFlags::eTethysBlood);
 }
 
-// AE has no clustered blood cels (the AE converter's CLUSTER_CELS is empty), so
-// nothing is refused by the cache or the prefetch. The light laid on Abe
+// 497.ae.1: Exoddus has clustered blood cels now (tools/ae/ae_rules.py
+// CLUSTER_CELS; this comment said it had none and that nothing was refused).
+// They are refused by the animation's flag, eTethysBlood, in the prefetch walk
+// above and in UploadTexture, not by their block's address as in AO: the block
+// test below stays false. The light laid on Abe
 // (src/glow_ae.cxx) needs no refusal either, unlike AO's chant glow: it never
 // writes a cache entry (a cached cel is copied before it is lit) and only
 // reads them, through Tethys_CelPeekAE below, when no slave batch is in flight.
@@ -491,6 +498,10 @@ void Animation::UploadTexture(const FrameHeader* pFrameHeader, const PSX_RECT& v
         toRow = static_cast<u32>(((((vram_rect.w << shift) + 1) / 2 + 7) & ~7) >> bppShift);
     }
     const bool bWider = fromRow != toRow;
+    // 497.ae.1: a Blood cel is composed below, per object and per frame: private
+    // to this upload, as a re-strided cel is.
+    const bool bBlood = field_4_flags.Get(AnimFlags::eTethysBlood) && !bWider;
+    const bool bPrivate = bWider || bBlood;
     if (ct == CompressionType::eType_4_RLE || ct == CompressionType::eType_5_RLE)
     {
         const u32 destLen = *reinterpret_cast<const u32*>(pPixels);
@@ -500,7 +511,7 @@ void Animation::UploadTexture(const FrameHeader* pFrameHeader, const PSX_RECT& v
             return;
         }
         u8* pDst = Tethys_gDbufScratch;
-        long celOff = bWider ? -1 : TethysCelFind(pPixels, destLen);
+        long celOff = bPrivate ? -1 : TethysCelFind(pPixels, destLen);
         if (celOff >= 0)
         {
             Tethys_gDbufMemoHits++;
@@ -508,7 +519,7 @@ void Animation::UploadTexture(const FrameHeader* pFrameHeader, const PSX_RECT& v
         else
         {
             // A re-strided cel is private to its slot width: never cached.
-            celOff = bWider ? -1 : TethysCelAlloc(pPixels, destLen);
+            celOff = bPrivate ? -1 : TethysCelAlloc(pPixels, destLen);
             if (celOff < 0)
             {
                 TethysCelEvictLow(destLen); // decodes at offset 0, drops what it overwrites
@@ -536,6 +547,31 @@ void Animation::UploadTexture(const FrameHeader* pFrameHeader, const PSX_RECT& v
     if (Tethys_gGlowOn && !bWider && field_4_flags.Get(AnimFlags::eBit13_Is8Bit))
     {
         pPixels = Tethys_GlowCompositeAE(this, pPixels, pFrameHeader->field_4_width, pFrameHeader->field_5_height);
+    }
+    // SATURN 497.ae.1, AO 427.ao.6's twin: THE BLOOD CLUSTER, COMPOSED HERE. The
+    // cel ships as one droplet in the corner of a box (tools/ae/ae_rules.py
+    // CLUSTER_CELS) and src/blood_scatter.cxx places four in it, seeded by the
+    // owning object and the frame, in a copy at the bottom of the scratch: a
+    // type 5 cel was decoded there just above (it is private), a type 0 cel is
+    // still in the resource, which nothing may write, and is copied out first.
+    // A cel that is not the box (the empty last frame) is left as it is by the
+    // compositor's own tests. 4 bpp only, as the cel is.
+    if (bBlood && !field_4_flags.Get(AnimFlags::eBit13_Is8Bit) && !field_4_flags.Get(AnimFlags::eBit14_Is16Bit))
+    {
+        const u32 boxBytes = ((((static_cast<u32>(pFrameHeader->field_4_width) + 1u) / 2u + 7u) & ~7u) >> 1) * pFrameHeader->field_5_height;
+        if (Tethys_gDbufScratch != nullptr && boxBytes != 0u && boxBytes <= Tethys_gDbufScratchBytes)
+        {
+            if (pPixels != Tethys_gDbufScratch)
+            {
+                TethysCelEvictLow(boxBytes);
+                memcpy(Tethys_gDbufScratch, pPixels, boxBytes);
+                pPixels = Tethys_gDbufScratch;
+            }
+            Tethys_BloodScatter(Tethys_gDbufScratch, pFrameHeader->field_4_width, pFrameHeader->field_5_height,
+                                static_cast<int>(boxBytes),
+                                static_cast<unsigned int>(reinterpret_cast<unsigned long>(field_94_pGameObj)),
+                                static_cast<unsigned int>(field_92_current_frame) * 2654435761u);
+        }
     }
     if (bWider)
     {
@@ -678,6 +714,22 @@ void Animation::DecompressFrame()
         return;
     }
     Tethys_UploadFrame(pFrameInfo);
+}
+
+// 497.ae.1: Blood's ctor calls this once its animation is built. Init zeroes
+// the flags and uploads frame 0 before anyone can mark the animation, so that
+// frame goes up once more, composed this time.
+void Animation::Tethys_MarkBlood()
+{
+    field_4_flags.Set(AnimFlags::eTethysBlood);
+    if (field_20_ppBlock)
+    {
+        const FrameInfoHeader* const pInfo = Get_FrameHeader_40B730(-1);
+        if (pInfo != &sBlankFrameInfoHeader_5440AC)
+        {
+            Tethys_UploadFrame(pInfo);
+        }
+    }
 }
 
 // DecompressFrame's upload half: the current frame into the slot keyed by the

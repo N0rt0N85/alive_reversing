@@ -132,6 +132,7 @@ public:
     void UploadTexture(const FrameHeader* pFrameHeader, const PSX_RECT& vram_rect, s16 width_bpp_adjusted);
 #ifdef TETHYS_SATURN
     void Tethys_UploadFrame(const FrameInfoHeader* pFrameInfo); // DecompressFrame's upload half (11.22)
+    void Tethys_MarkBlood();                                    // 497.ae.1: Blood's animation, its cel composed at upload
 #endif
 
     u16 field_10_frame_delay;

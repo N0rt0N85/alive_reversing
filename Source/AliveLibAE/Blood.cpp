@@ -45,6 +45,18 @@ Blood* Blood::ctor_40F0B0(FP xpos, FP ypos, FP xOff, FP yOff, FP scale, s16 coun
 
     field_20_animation.field_4_flags.Set(AnimFlags::eBit25_bDecompressDone);
     field_20_animation.field_4_flags.Clear(AnimFlags::eBit15_bSemiTrans);
+#ifdef TETHYS_SATURN
+    // SATURN 497.ae.1, AO 427.ao.6's twin: FOUR DROPLETS PER SPRITE, SO A QUARTER
+    // OF THE SPRITES. The cel is a box four droplets are placed in at each
+    // upload (AliveLibAE Animation.cpp, UploadTexture; src/blood_scatter.cxx),
+    // and vRender below submits one sprite in four. Nothing else is divided, as
+    // in AO and for its reasons (AliveLibAO Blood.cpp): the buffer, the update
+    // and the shed of ten a tick keep the game's count, so the spray lasts what
+    // it lasted. A Drill, Fleech or Glukkon kill is three sprays of 50: 150
+    // sprites asked, 96 drawn (the renderer's allowance, 54 droplets never
+    // shown) out of the 128 a frame holds; now 39 sprites carry 156 droplets.
+    field_20_animation.Tethys_MarkBlood();
+#endif
     field_20_animation.field_8_r = 127;
     field_20_animation.field_9_g = 127;
     field_20_animation.field_A_b = 127;
@@ -234,7 +246,33 @@ void Blood::vRender_40F780(PrimHeader** ppOt)
         PSX_Point xy = {32767, 32767};
         PSX_Point wh = {-32767, -32767};
 
+#ifdef TETHYS_SATURN
+        // 497.ae.1: one sprite for four droplets (the ctor's note). The box is
+        // 32 wide and 3h - 1 tall where the droplet was 11 x 7 at most (its four
+        // cels: 11x7, 11x6, 7x5, 3x3, read off the pack by the gauge), and it is
+        // drawn from its top left corner: moved up and left by half the
+        // difference, the four droplets fall around the place the single one
+        // had, not below and right of it. The droplet's height is the box's
+        // contract, (H + 1) / 3; its width is not in the header, so the widest
+        // one stands for all (two Saturn pixels off at most on the smallest).
+        // A frame that is not a box keeps its place.
+        const s32 tethysGroups = (field_122_to_render_count + 3) / 4;
+        s16 tethysDx = 0;
+        s16 tethysDy = 0;
+        if (tethysGroups > 0 && field_20_animation.field_20_ppBlock)
+        {
+            const FrameHeader* const pTethysFrame = reinterpret_cast<const FrameHeader*>(
+                &(*field_20_animation.field_20_ppBlock)[field_20_animation.Get_FrameHeader_40B730(-1)->field_0_frame_header_offset]);
+            if (pTethysFrame->field_4_width > 16)
+            {
+                tethysDx = static_cast<s16>((pTethysFrame->field_4_width - 11) / 2);
+                tethysDy = static_cast<s16>((pTethysFrame->field_5_height - (pTethysFrame->field_5_height + 1) / 3) / 2);
+            }
+        }
+        for (s32 i = 0; i < tethysGroups; i++)
+#else
         for (s32 i = 0; i < field_122_to_render_count; i++)
+#endif
         {
             BloodParticle* pParticle = &field_F8_pResBuf[i];
             Prim_Sprt* pSprt = &pParticle->field_10_prims[gPsxDisplay_5C1130.field_C_buffer_index];
@@ -257,8 +295,13 @@ void Blood::vRender_40F780(PrimHeader** ppOt)
             pSprt->field_14_w = pFrameHeader->field_4_width - 1;
             pSprt->field_16_h = pFrameHeader->field_5_height - 1;
 
+#ifdef TETHYS_SATURN
+            const s16 x0 = static_cast<s16>(PsxToPCX(FP_GetExponent(pParticle->field_0_x)) - tethysDx);
+            const s16 y0 = static_cast<s16>(FP_GetExponent(pParticle->field_4_y) - tethysDy);
+#else
             const s16 x0 = PsxToPCX(FP_GetExponent(pParticle->field_0_x));
             const s16 y0 = FP_GetExponent(pParticle->field_4_y);
+#endif
 
             SetXY0(pSprt, x0, y0);
 
@@ -292,7 +335,7 @@ void Blood::vRender_40F780(PrimHeader** ppOt)
             Prim_Sprt* pLead = &field_F8_pResBuf[0].field_10_prims[gPsxDisplay_5C1130.field_C_buffer_index];
             field_130_tethys_spray.mMagic = kTethysSprayMagic;
             field_130_tethys_spray.mpFirst = reinterpret_cast<const u8*>(pLead);
-            field_130_tethys_spray.mCount = static_cast<u16>(field_122_to_render_count);
+            field_130_tethys_spray.mCount = static_cast<u16>(tethysGroups); // 497.ae.1: one sprite in four
             field_130_tethys_spray.mStride = static_cast<u16>(sizeof(BloodParticle));
             pLead->mBase.header.hackPtr = &field_130_tethys_spray;
             OrderingTable_Add_4F8AA0(OtLayer(ppOt, field_12C_render_layer), &pLead->mBase.header);

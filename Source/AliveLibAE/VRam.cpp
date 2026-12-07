@@ -303,7 +303,7 @@ EXPORT s32 CC Vram_alloc_block_4957B0(PSX_RECT* pRect, s32 depth)
     return 1;
 }
 
-#if defined(TETHYS_SATURN) && !defined(TETHYS_GAME_AE)
+#if defined(TETHYS_SATURN)
 // SATURN (495.ao.1): THE HOLE AN OBJECT JUST LEFT IS TRIED FIRST.
 //
 // MEASURED [Mednafen 1.32.1, test build of 2026-12-07, no cartridge, L1P06C06,
@@ -330,21 +330,61 @@ EXPORT s32 CC Vram_alloc_block_4957B0(PSX_RECT* pRect, s32 depth)
 //
 // The position CAN differ from the stock first fit. It is a free, legal rect
 // either way; reusing the exact hole of the same size is the placement that
-// fragments least. Oddysee only: Exoddus keeps the stock path until it is
-// measured there.
+// fragments least.
 //
 // MEASURED AFTER [same screen, test builds of 2026-12-07 with a switch written
 // in an emulator state]: 0.2 ms a call instead of 1.65, 1.41 of the 1.50
 // requests a tick served from the list. The pictures: 34 game images in a row,
 // the same picture at every one, pixel for pixel, with the list on and off.
 // NEVER RUN ON A CONSOLE as of this writing.
+//
+// EXODDUS (497.ae.6) HAS ITS OWN SETTING. This comment said "Oddysee only:
+// Exoddus keeps the stock path until it is measured there". Measured
+// [Mednafen 1.32.1, test builds of 2026-12-07 with the switches written in an
+// emulator state, no cartridge, French disc, demo "Glukkon", BWP13C14, game
+// frames 32184 to 32393, 209 ticks]: 2.29 requests a tick with 68 live rects.
+// The chant's particles (OMMFLARE.BAN, 20x21 in VRAM units, two a tick) and
+// the squib smoke of the bullet hits (SQBSMK.BAN, 22x30, 3 to 9 every 5 ticks)
+// are born and die all the time, and a stock search costs 2.9 ms there on
+// average, 38 ms for the longest: 6.60 ms a tick. (A demo is the heavy case
+// for the smoke: it keeps the PC's three puffs an impact, play has one,
+// Bullet.cpp Tethys_BulletSmoke. The chant's two a tick are the same in play.)
+//   The list as Oddysee has it (8 entries, the oldest one goes): 4.26 ms a
+// tick, 271 of 478 requests served. 16 entries, and a freed rect written into
+// an EMPTY entry before the oldest one is given up: 2.76 ms a tick, 352 of
+// 478. That is what is compiled for Exoddus. 32 entries: 2.62.
+//   Two finer rules were measured on the same frames and left out: guessing
+// the place flush to the left of the last search (2.44 with 16 entries), and
+// keeping the remembered holes out of a small rect's search (2.30 with both).
+// 0.3 and 0.15 ms a tick for about twice the code.
+//   What is left is the search itself, about 125 of them in those 209 ticks at
+// 4 to 5 ms each: not touched (bt999, above).
+//   The pictures: 39 game images in a row with the list off and with this
+// setting, the same picture at every one, pixel for pixel. NEVER RUN ON A
+// CONSOLE as of this writing.
+//   Oddysee keeps its 8 entries and its ring: that is what was measured there.
 namespace {
+#if defined(TETHYS_GAME_AE)
+const s32 kTethysVramHoles = 16;
+#else
 const s32 kTethysVramHoles = 8;
+#endif
 PSX_RECT sTethysVramHoles[kTethysVramHoles] = {}; // w == 0: empty
 u8 sTethysVramHoleNext = 0;
 
 void Tethys_VramHolePut(const PSX_RECT& r)
 {
+#if defined(TETHYS_GAME_AE)
+    // An entry a request emptied is taken before a hole still waiting is lost.
+    for (s32 m = 0; m < kTethysVramHoles; m++)
+    {
+        if (sTethysVramHoles[m].w == 0)
+        {
+            sTethysVramHoles[m] = r;
+            return;
+        }
+    }
+#endif
     sTethysVramHoles[sTethysVramHoleNext] = r;
     sTethysVramHoleNext = static_cast<u8>((sTethysVramHoleNext + 1) % kTethysVramHoles);
 }
@@ -419,7 +459,7 @@ EXPORT s16 CC Vram_alloc_4956C0(u16 width, s16 height, u16 colourDepth, PSX_RECT
     rect.w = Vram_calc_width_4955A0(width, depth);
     rect.h = height;
 
-#if defined(TETHYS_SATURN) && !defined(TETHYS_GAME_AE)
+#if defined(TETHYS_SATURN)
     // SATURN (495.ao.1): see Tethys_VramHoleTake above.
     if (sVramNumberOfAllocations_5CC888 < kMaxAllocs && rect.w <= 1024 && rect.h <= 512 && Tethys_VramHoleTake(&rect, depth))
     {
@@ -457,7 +497,7 @@ EXPORT void CC Vram_init_495660()
     }
     sbDebugFontLoaded_BB4A24 = 0;
     sVramNumberOfAllocations_5CC888 = 0;
-#if defined(TETHYS_SATURN) && !defined(TETHYS_GAME_AE)
+#if defined(TETHYS_SATURN)
     for (s32 i = 0; i < kTethysVramHoles; i++)
     {
         sTethysVramHoles[i] = {}; // SATURN (495.ao.1): an empty table has no holes to remember
@@ -499,7 +539,7 @@ EXPORT void CC Vram_free_495A60(PSX_Point xy, PSX_Point wh)
     {
         if (sVramAllocations_5CB888[i].x == xy.field_0_x && sVramAllocations_5CB888[i].y == xy.field_2_y && sVramAllocations_5CB888[i].w == wh.field_0_x && sVramAllocations_5CB888[i].h == wh.field_2_y)
         {
-#if defined(TETHYS_SATURN) && !defined(TETHYS_GAME_AE)
+#if defined(TETHYS_SATURN)
             Tethys_VramHolePut(sVramAllocations_5CB888[i]); // SATURN (495.ao.1): see Tethys_VramHoleTake
 #endif
             // Copy the last element to this one

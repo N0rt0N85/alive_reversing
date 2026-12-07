@@ -1412,13 +1412,18 @@ constexpr CombinedAnimRecord kAnimRecords[] = {
         
     // blood drop and blood are not the same animations.
     // TODO: check if AO blood.ban is blood or blood drop
-    {AnimId::BloodDrop, {"BLOODROP.BAN", 308, 11, 7, kBloodropResID, PalId::Default}, kNullAnimDetails},
+    // SATURN 497.ae.1: maxW/maxH 11/7 -> 32/20, the AE half of what the AO record
+    // below does. The Exoddus converter now emits this cel as a box of 16 x 20
+    // Saturn texels with one droplet in its corner (tools/ae/ae_rules.py
+    // CLUSTER_CELS), and Animation_Init sizes the VRAM rect from these two.
+    {AnimId::BloodDrop, {"BLOODROP.BAN", 308, 32, 20, kBloodropResID, PalId::Default}, kNullAnimDetails},
 
     // SATURN 427.ao.6: maxW/maxH 6/7 -> 16/15. Animation_Init sizes the VRAM rect
     // from these two numbers, and the converter now emits this cel as FOUR
     // droplets inside one 16x15 box (tools/converter/anim.py CLUSTER_CELS), so a
     // 6x7 rect would be overrun by the upload rather than clip it. The AO half
-    // only; AE's BloodDrop record is untouched.
+    // only. (This said AE's BloodDrop record was untouched: true until 497.ae.1,
+    // which gives it its own box, above.)
     {AnimId::Blood, kNullAnimDetails, { "BLOOD.BAN", 276, 16, 15, AO::kBloodropAOResID, PalId::Default} },
     {AnimId::Bone, { "BTHROW.BND", 456, 15, 9, kBoneResID, PalId::Default}, kNullAnimDetails },
     {AnimId::BoneBag_Idle, { "BONEBAG.BAN", 8748, 64, 60, kBoneBagResID_590, PalId::Default}, kNullAnimDetails },
