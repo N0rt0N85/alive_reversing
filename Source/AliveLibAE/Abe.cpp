@@ -61,6 +61,9 @@
 
 #ifdef TETHYS_SATURN
 extern "C" s32 Tethys_PadBHeld(void); // SATURN: src/sys_saturn.cxx, the "(B) QUITTER" the stones now say
+// SATURN (495.ae.1): the valve on Abe's three idle banks (ABEKNBK, ABEEDGE,
+// ABEKNFD), written below the resource tables (sAbeResourceIDTable_554D60).
+static u8** Tethys_AbeBankTake(u32 which);
 #endif
 
 using TAbeMotionFunction = decltype(&Abe::Motion_0_Idle_44EEB0);
@@ -739,17 +742,33 @@ Abe* Abe::ctor_44AD10(s32 /*frameTableOffset*/, s32 /*r*/, s32 /*g*/, s32 /*b*/)
     }
     field_10_resources_array.SetAt(AbeResources::eAbeBSic1, ResourceManager::GetLoadedResource_49C2A0(ResourceManager::Resource_Animation, AEResourceID::kAbebsic1ResID, FALSE, FALSE));
 
+#ifdef TETHYS_SATURN
+    // SATURN (495.ae.1): the same lookup, load and reference as the lines kept
+    // under #else, counted, so that the heap can call the bank in when a load
+    // is refused and nobody else holds it (Tethys_AbeBankTake, below the
+    // resource tables).
+    Tethys_AbeBankTake(1); // ABEEDGE
+#else
     if (!ResourceManager::GetLoadedResource_49C2A0(ResourceManager::Resource_Animation, AEResourceID::kAbeedgeResID, TRUE, FALSE))
     {
         ResourceManager::LoadResourceFile_49C170("ABEEDGE.BAN", nullptr);
         ResourceManager::GetLoadedResource_49C2A0(ResourceManager::Resource_Animation, AEResourceID::kAbeedgeResID, TRUE, FALSE);
     }
+#endif
 
+#ifdef TETHYS_SATURN
+    // SATURN (495.ae.1): the same lookup, load and reference as the lines kept
+    // under #else, counted, so that the heap can call the bank in when a load
+    // is refused and nobody else holds it (Tethys_AbeBankTake, below the
+    // resource tables).
+    Tethys_AbeBankTake(2); // ABEKNFD
+#else
     if (!ResourceManager::GetLoadedResource_49C2A0(ResourceManager::Resource_Animation, AEResourceID::kAbeknfdResID, TRUE, FALSE))
     {
         ResourceManager::LoadResourceFile_49C170("ABEKNFD.BAN", nullptr);
         ResourceManager::GetLoadedResource_49C2A0(ResourceManager::Resource_Animation, AEResourceID::kAbeknfdResID, TRUE, FALSE);
     }
+#endif
 
     if (!ResourceManager::GetLoadedResource_49C2A0(ResourceManager::Resource_Animation, AEResourceID::kAbeommResID, TRUE, FALSE))
     {
@@ -757,11 +776,19 @@ Abe* Abe::ctor_44AD10(s32 /*frameTableOffset*/, s32 /*r*/, s32 /*g*/, s32 /*b*/)
         ResourceManager::GetLoadedResource_49C2A0(ResourceManager::Resource_Animation, AEResourceID::kAbeommResID, TRUE, FALSE);
     }
 
+#ifdef TETHYS_SATURN
+    // SATURN (495.ae.1): the same lookup, load and reference as the lines kept
+    // under #else, counted, so that the heap can call the bank in when a load
+    // is refused and nobody else holds it (Tethys_AbeBankTake, below the
+    // resource tables).
+    Tethys_AbeBankTake(0); // ABEKNBK
+#else
     if (!ResourceManager::GetLoadedResource_49C2A0(ResourceManager::Resource_Animation, AEResourceID::kAbeknbkResID, TRUE, FALSE))
     {
         ResourceManager::LoadResourceFile_49C170("ABEKNBK.BAN", nullptr);
         ResourceManager::GetLoadedResource_49C2A0(ResourceManager::Resource_Animation, AEResourceID::kAbeknbkResID, TRUE, FALSE);
     }
+#endif
 
     // OG BUG FIX: Speed runners will sometimes go through the floor to land in a well in a camera that didn't have its objects loaded yet.
     // When falling into a well the abe well entering animation isn't loaded if there wasn't a well in the current 4 cameras. As such the animation is set to
@@ -1042,6 +1069,147 @@ enum ResourceIndices
     eWork_20 = 20,
     eGas_21 = 21,
 };
+
+#ifdef TETHYS_SATURN
+// SATURN (495.ae.1): THREE OF ABE'S PERMANENT BANKS ARE A LOAN THE HEAP CAN
+// CALL IN. Oddysee's valve (AliveLibAO/ResourceManager.cpp, 490.ao.1), for
+// Exoddus.
+//
+// Found under Mednafen on 2026-12-06 (test disc 490.ae.4, no cartridge, the 22
+// demos of the French disc): two demos play, then the game stops for 10 s and
+// ends on the heap's fatal.
+//   "Glukkon":           wz BWP13C14 10k 022c47   us897488/904392 fr6904 mx4176
+//   "Tortured Mudokons": wz BRP27C09 40k 032017   us868560/904392 fr35832 mx35832
+// The refused files are ABEPULL.BAN (5 sectors) and ABEHOIST.BAN (20 sectors),
+// asked by the screen Abe walks into. In both the TOTAL free is under the file:
+// compacting cannot help. Abe holds about 40 % of the heap at that point.
+//   What this valve does on each [Mednafen 1.32.1, French test discs 3 and 4,
+// no cartridge, 2026-12-07]: "Glukkon": the three banks go back, BWP13C14 is
+// entered with 67,700 B free and the demo plays to its end. "Tortured
+// Mudokons": NOTHING, the screen's Mudokons hold the same three banks (ref
+// count 3 against Abe's 1); that one goes through on the next rung of the
+// loader's ladder, the foreground built early (Map.cpp, Tethys_BuildFg1Early).
+//
+// What is given back: ABEKNBK.BAN (34,696 B), ABEEDGE.BAN (21,800 B) and
+// ABEKNFD.BAN (11,384 B), 67,880 B, the sizes in every level archive of the
+// disc. Abe::ctor_44AD10 takes one reference on each that nothing ever returns
+// (Abe::dtor_44B380 does not drop them, unlike Oddysee's destructor: the base
+// destructor frees the resource array, and these are not in it), and Abe reads
+// them only through Abe::MotionToAnimResource_44AAB0, which looks them up by id
+// at each change of motion and gives its use back at the next. So a bank whose
+// count is exactly the references Abe's constructors took is in nobody's hands;
+// freeing it leaves no handle behind, and the next use reads the file again
+// (Tethys_AbeBankFaultIn, when MotionToAnimResource's lookup misses).
+//
+// WHY A COUNT AND NOT "EXACTLY ONE" as in Oddysee: each Abe built (a new game,
+// a demo, a reload) adds a reference to the copy already resident and none is
+// ever returned, so the idle count is the number of constructors that ran while
+// the bank stayed resident. sTethysAbeBankRefs[] is that number. It goes up
+// only on a reference really taken (Tethys_AbeBankTake), restarts at 1 when the
+// file had to be read, and is zeroed by the two things that free a bank under
+// Abe's references: this valve, and the sweep of a level reload
+// (ResourceManager::Free_Resource_Of_Type_49C6B0 -> Tethys_AbeBanksSwept).
+// FreeResource cannot free one otherwise: Abe's references are real ones. A
+// count that is too low only makes the valve skip the bank; it wraps to 0 at
+// the 256th Abe, which does that.
+//
+// The other holders, and why they are safe: a Mudokon takes counted references
+// on the same three (Mudokon.cpp) and its factory asks the camera for them
+// first (Factory.cpp, Factory_Mudokon_4D8EC0); a Mudokon rebuilt from a save
+// reads the files itself (Mudokon::CreateFromSaveState_4717C0). On a screen
+// with one the count is above Abe's and nothing is given. ABEOMM.BAN, the
+// fourth reference of the constructor, is left alone: a ring-giving Mudokon
+// looks it up with no camera load before it (Mudokon.cpp, cases
+// eDamageRingGiver_3 and eHealthRingGiver_4) and counts on Abe's copy.
+//
+// The price: one CD read of 6 to 17 sectors the next time Abe is knocked back,
+// knocked forward or leaves an edge, and only after a load the heap had already
+// refused for twenty frames. In the HWRAM pool: see docs/HW_RESULTS.md, 495.ae.1
+// (the pool decides how the gas rooms draw, so this is written small on
+// purpose: one function for the constructor and the fault-in, the names and ids
+// taken from the two tables above).
+static const u8 kTethysAbeBankIdx[3] = {eKnockBack_9, eEdge_13, eKnockFd_10};
+static u8 sTethysAbeBankRefs[3] = {};                 // references Abe's constructors hold on the resident copy
+extern "C" volatile u32 Tethys_gAbeBankEvictions = 0; // banks handed back since boot: overlay row 28 `ev` (src/sys_saturn.cxx)
+
+// The constructor's "look up, else load, then look up", for bank `which`, with
+// the reference counted. Returns the handle, null when the file could not be
+// loaded.
+static u8** Tethys_AbeBankTake(u32 which)
+{
+    const u32 idx = kTethysAbeBankIdx[which];
+    u32 n = sTethysAbeBankRefs[which] + 1u;
+    u8** ppRes = ResourceManager::GetLoadedResource_49C2A0(ResourceManager::Resource_Animation, sAbeResourceIDTable_554D60[idx], TRUE, FALSE);
+    if (!ppRes)
+    {
+        ResourceManager::LoadResourceFile_49C170(sAbe_ResNames_545830[idx], nullptr);
+        ppRes = ResourceManager::GetLoadedResource_49C2A0(ResourceManager::Resource_Animation, sAbeResourceIDTable_554D60[idx], TRUE, FALSE);
+        n = 1; // a copy just read: no older reference of Abe's can be on it
+    }
+    sTethysAbeBankRefs[which] = static_cast<u8>(ppRes ? n : 0u);
+    return ppRes;
+}
+
+// Abe::MotionToAnimResource_44AAB0, when its lookup by id missed. Null for any
+// resource that is not one of the three (the miss is then the original's own,
+// left as it was). Otherwise the constructor's sequence, then the use the
+// caller wanted. A load the heap cannot serve does not come back here: it ends
+// on the named fatal of ResourceManager::vLoadFile_StateMachine_464A70.
+static u8** Tethys_AbeBankFaultIn(s32 resIdx)
+{
+    for (u32 i = 0; i < 3; i++)
+    {
+        if (kTethysAbeBankIdx[i] == resIdx)
+        {
+            if (Tethys_AbeBankTake(i))
+            {
+                return ResourceManager::GetLoadedResource_49C2A0(ResourceManager::Resource_Animation, sAbeResourceIDTable_554D60[resIdx], TRUE, FALSE);
+            }
+            break;
+        }
+    }
+    return nullptr;
+}
+
+// The valve (ResourceManager::vLoadFile_StateMachine_464A70, twenty retries
+// into a refused load). Returns how many banks went back to the heap; the
+// caller compacts.
+s32 Tethys_EvictIdleAbeBanks()
+{
+    s32 freed = 0;
+    for (u32 i = 0; i < 3; i++)
+    {
+        u32 held = sTethysAbeBankRefs[i];
+        if (held == 0)
+        {
+            continue; // not Abe's: out already, or a resident copy that is a camera's
+        }
+        u8** ppRes = ResourceManager::GetLoadedResource_49C2A0(ResourceManager::Resource_Animation, sAbeResourceIDTable_554D60[kTethysAbeBankIdx[i]], FALSE, FALSE);
+        if (!ppRes || static_cast<u32>(ResourceManager::Get_Header_49C410(ppRes)->field_4_ref_count) != held)
+        {
+            continue; // in use (Abe mid-motion, a Mudokon, a camera): not idle
+        }
+        sTethysAbeBankRefs[i] = 0;
+        do
+        {
+            ResourceManager::FreeResource_49C330(ppRes); // the last one frees the block
+        }
+        while (--held);
+        Tethys_gAbeBankEvictions++;
+        freed++;
+    }
+    return freed;
+}
+
+// ResourceManager::Free_Resource_Of_Type_49C6B0(Resource_Animation): the sweep
+// frees the three banks whatever their count.
+void Tethys_AbeBanksSwept()
+{
+    sTethysAbeBankRefs[0] = 0;
+    sTethysAbeBankRefs[1] = 0;
+    sTethysAbeBankRefs[2] = 0;
+}
+#endif
 
 s32 CC Abe::CreateFromSaveState_44D4F0(const u8* pData)
 {
@@ -2960,7 +3128,20 @@ u8** Abe::MotionToAnimResource_44AAB0(s16 motion)
     // Check to never load basic res
     if (mapped != ResourceIndices::eBasic_0 && mapped != 1)
     {
+#ifdef TETHYS_SATURN
+        // SATURN (495.ae.1): ABEKNBK, ABEEDGE or ABEKNFD handed back to the
+        // heap under a refused load (Tethys_EvictIdleAbeBanks): read the file
+        // again now, as the constructor did. Null for any other resource, and
+        // the entry then holds what the original lookup gave.
+        u8** ppTethysRes = ResourceManager::GetLoadedResource_49C2A0(ResourceManager::Resource_Animation, sAbeResourceIDTable_554D60[mapped], TRUE, FALSE);
+        if (!ppTethysRes)
+        {
+            ppTethysRes = Tethys_AbeBankFaultIn(mapped);
+        }
+        field_10_resources_array.SetAt(mapped, ppTethysRes);
+#else
         field_10_resources_array.SetAt(mapped, ResourceManager::GetLoadedResource_49C2A0(ResourceManager::Resource_Animation, sAbeResourceIDTable_554D60[mapped], TRUE, FALSE));
+#endif
     }
 
     field_128.field_10_resource_index = mapped;

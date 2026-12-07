@@ -2018,6 +2018,55 @@ void Map::Create_FG1s_480F10()
     }
 }
 
+#ifdef TETHYS_SATURN
+// SATURN 495.ae.1: THE FOREGROUND IS BUILT EARLY WHEN THE ARRIVAL'S LOAD IS
+// REFUSED. The banner above Tethys_ReleaseFg1Sources says what 491.ae.1 left
+// open: on arrival the FG1 source stays in the heap until Create_FG1s_480F10,
+// the last step of GoTo_Camera_481890, so the files the new screen asks for
+// are placed around it. Called by the loader's ladder, thirty retries into a
+// refused staging block and after Abe's idle banks (ResourceManager.cpp,
+// State_Allocate_Memory_For_File, which says why in that order): the
+// foreground is built there and its source handed back, the ladder compacts
+// and tries again. The later Create_FG1s finds no source left and builds
+// nothing; the release after it finds nothing to free.
+//   Only in the window where the sources are in the camera's array: the stream
+// saw an FG1 chunk (bit value 8) and the release has not run (bit value 4
+// clear). Before the stream, during the stay and for a screen without a
+// foreground it answers false and touches nothing. Not before the
+// ScreenManager exists (boot): Create_FG1s goes through it.
+//   What it costs: nothing later (the source was going back anyway, no disc
+// read). What differs from the usual order: the FG1 objects enter the object
+// and drawable lists BEFORE the objects of the screen's path instead of after,
+// and take their VRAM-model slots before them. FG1 has no update of its own;
+// a path object drawn on one of the four FG1 layers would swap with a piece.
+// Only where the load was refused, i.e. where the run ended on the wz fatal.
+//   The case [Mednafen 1.32.1, French test disc 3, no cartridge, 2026-12-07]:
+// the demo "Mudokons tortures" arrives on BRP27C09, ABEHOIST.BAN asks for
+// 40,960 B, the heap has 35,832 B free in one hole, Abe's three banks are held
+// by the screen's Mudokons as well (ref count 3: the valve of Abe.cpp finds
+// nothing idle), and the FG1 source of the screen, 22,488 B for 26 pieces, sits
+// unlocked under the hole. The CHNK array (2,928 B with its header) is cut
+// from the top of the hole (eLastMatching), so what is left after the
+// compaction is one run. [test disc 4, same day] the file loads, the demo
+// plays to its end (game frame 18516) and goes back to the list; no piece
+// lost its VRAM slot, no soft allocation was refused on that screen, which
+// still runs with as little as 1,824 B free.
+// The gauge is the hundreds digit of `ev` on overlay row 28.
+extern "C" volatile u32 Tethys_gAbeBankEvictions; // Abe.cpp
+bool Tethys_BuildFg1Early()
+{
+    Camera* pCamera = gMap_5C3030.field_2C_camera_array[0];
+    if (!pScreenManager_5BB5F4 || !pCamera || (pCamera->field_30_flags & 0xC) != 8)
+    {
+        return false;
+    }
+    gMap_5C3030.Create_FG1s_480F10();
+    Tethys_ReleaseFg1Sources(pCamera);
+    Tethys_gAbeBankEvictions += 100u;
+    return true;
+}
+#endif
+
 s16 Map::Get_Camera_World_Rect_481410(CameraPos camIdx, PSX_RECT* pRect)
 {
     if (camIdx < CameraPos::eCamCurrent_0 || camIdx > CameraPos::eCamRight_4)

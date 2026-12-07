@@ -750,6 +750,14 @@ BaseGameObject* ResourceManager::vdtor_4649B0(s32 flags)
     return this;
 }
 
+#ifdef TETHYS_SATURN
+// SATURN 495.ae.1: the valve on Abe's three idle banks (ABEKNBK, ABEEDGE,
+// ABEKNFD), in Abe.cpp below its resource tables, with the two demos behind it.
+s32 Tethys_EvictIdleAbeBanks();
+void Tethys_AbeBanksSwept();
+bool Tethys_BuildFg1Early(); // Map.cpp
+#endif
+
 void ResourceManager::dtor_4649E0()
 {
     SetVTable(this, 0x545EBC); // vTbl_ResourceManager_545EBC
@@ -840,7 +848,31 @@ void ResourceManager::vLoadFile_StateMachine_464A70()
                 sTethysWedgeLoc[1] = field_44_cdLoc.field_1_second;
                 sTethysWedgeLoc[2] = field_44_cdLoc.field_2_sector;
                 ++sTethysState0Retries;
-                if (Tethys_MenuPinsRelease() || sTethysState0Retries % 100 == 10)
+                // SATURN 495.ae.1: two more ways in, each ten retries after
+                // the one before. At the 20th, if the block still has no
+                // home, Abe's three idle banks go back to the heap (Abe.cpp,
+                // Tethys_EvictIdleAbeBanks). At the 30th, if it still has
+                // none and the screen being entered has its foreground still
+                // to build, it is built now and its source goes back
+                // (Map.cpp, Tethys_BuildFg1Early). The same compaction runs
+                // after either. After the menu pins, not with them: those
+                // are a lender's, Abe's banks cost a CD read in the middle of
+                // play.
+                //   The foreground comes LAST although it costs nothing
+                // later. [Mednafen 1.32.1, French test disc 4, no cartridge,
+                // 2026-12-07] with the foreground first, the demo "Glukkon"
+                // went through BWP13C14 on it alone (Abe's banks kept), and
+                // stayed on that screen with 336 B free in the whole heap:
+                // the blood (Blud, 3,600 B, asked softly) was refused 191
+                // times. With Abe's banks first the same screen keeps
+                // 67,700 B free (test disc 3). A load refused twenty times
+                // means the screen has no room: the rung that frees the most
+                // goes first, and the foreground, which changes the order the
+                // screen is built in, only where nothing else did.
+                const u32 tethysRung = sTethysState0Retries % 100;
+                if (Tethys_MenuPinsRelease() || tethysRung == 10
+                    || (tethysRung == 20 && Tethys_EvictIdleAbeBanks() > 0)
+                    || (tethysRung == 30 && Tethys_BuildFg1Early()))
                 {
                     ResourceManager::Reclaim_Memory_49C470(0);
                     ResourceManager::Reclaim_Memory_49C470(0);
@@ -2088,6 +2120,15 @@ void CC ResourceManager::Set_Header_Flags_49C650(u8** ppRes, s16 flags)
 
 void CC ResourceManager::Free_Resource_Of_Type_49C6B0(u32 type)
 {
+#ifdef TETHYS_SATURN
+    // SATURN 495.ae.1: the sweep frees Abe's three banks whatever their count
+    // (level reload, Map::GoTo_Camera_481890), so the references the valve
+    // counted on them are gone (Abe.cpp, Tethys_AbeBanksSwept).
+    if (type == Resource_Animation)
+    {
+        Tethys_AbeBanksSwept();
+    }
+#endif
     ResourceHeapItem* pListItem = sFirstLinkedListItem_5D29EC;
     while (pListItem)
     {
