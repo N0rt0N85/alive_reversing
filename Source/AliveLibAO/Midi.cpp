@@ -27,6 +27,10 @@
 
 namespace AO {
 
+#ifdef TETHYS_SATURN
+u8** Tethys_TakeLockedHigh(u32 type, u32 id); // SATURN 490.ao.2: ResourceManager.cpp
+#endif
+
 const s32 kSeqTableSizeAO = 164;
 
 ALIVE_VAR(1, 0x9F12D8, SeqIds, sSeq_Ids_word_9F12D8, {});
@@ -96,6 +100,21 @@ public:
 
     virtual u8** GetLoadedResource(u32 type, u32 resourceID, u16 addUseCount, u16 bLock) override
     {
+#ifdef TETHYS_SATURN
+        // SATURN 490.ao.2: the one caller that takes a use AND locks is
+        // SND_Load_Seqs_Impl (AliveLibAE/Sound/Midi.cpp), once per sequence of
+        // the level, right after the BSQ file was staged first-fit. The block
+        // is locked at the top of the heap instead of mid-heap, where 34 of
+        // them cut it in two (ResourceManager.cpp, Tethys_TakeLockedHigh).
+        // SND_Free_All_Seqs finds it again by type and id, wherever it is.
+        // 0x20716553 = 'Seq ', Resource_Seq of AliveLibAE/ResourceManager.hpp,
+        // which is the enum SND_Load_Seqs_Impl passes; AO's own enum has no
+        // name for it.
+        if (bLock && addUseCount && type == 0x20716553u)
+        {
+            return Tethys_TakeLockedHigh(type, resourceID);
+        }
+#endif
         return ResourceManager::GetLoadedResource_4554F0(type, resourceID, addUseCount, bLock);
     }
 

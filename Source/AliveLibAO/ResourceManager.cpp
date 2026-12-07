@@ -394,6 +394,235 @@ void Tethys_ReleaseStickyResources()
     // level change that actually needs it.
 }
 
+// SATURN 490.ao.1: THREE OF ABE'S PERMANENT BANKS ARE A LOAN THE HEAP CAN CALL
+// IN. Written from a field photograph and the source; run in Mednafen on
+// 2026-12-06, where it fired and was NOT ENOUGH alone (see the measure below
+// and Tethys_TakeLockedHigh, 490.ao.2, which is the answer to the same fatal).
+//
+// Field report (console, no cartridge, 485.ao.1, 2026-12-06): Paramonia, the
+// screen under the bell with Elum on it. Arriving no longer dies (485.ao.1);
+// mounting Elum works; getting off him stops on
+//   TETHYS FATAL: wz F1P01C03 182k 02013d     us763520/969928 fr206408 mx177316
+// 02:01:3d is sector 136 of F1.LVL, ABEBSIC.BAN, 91 sectors: Abe's basic set,
+// which Abe::LoadMountElumResources_42E690 frees for the ride and
+// Abe::Motion_137_ElumUnmountBegin_42E2B0 reads again as ONE 186,368 B block
+// while ANEDSMNT.BND (60,244 B, ids 113 and 224, both still to be played) is
+// resident. The largest run was 177,316 B, and after the block three more
+// files are due (ANEPRMNT, ABENOELM, ABEOMM, 30,720 B of staging): the screen
+// is about 9 KB short in total and more than that in one piece. On foot with
+// Elum beside him the same screen has about 40 KB free; the dismount peaks
+// about 47 KB above that state (60 KB of ANEDSMNT less ELMALONE, not loaded
+// yet). 485.ao.1's notes gave the 47 right and the 40 as 60.
+//
+// What is given back: ABEKNBK.BAN (33,596 B), ABEEDGE.BAN (28,376 B) and
+// ABEKNFD.BAN (10,796 B), 72,768 B. Abe::ctor_420770 loads the three with no
+// camera and takes ONE reference each that nothing ever returns (its dtor
+// aside), and Abe reads them only through Abe::StateToAnimResource_4204F0,
+// which looks them up by id on every use and keeps no handle between two
+// uses. So a bank whose count is exactly that one reference is in nobody's
+// hands, freeing it leaves no handle behind, and the next use can read the
+// file again: Tethys_FaultInAbeBank, called by StateToAnimResource when its
+// lookup misses, does what the constructor did (file, permanent reference)
+// and then takes the use. The price is one CD read of 6 to 17 sectors the
+// next time Abe is knocked back, knocked forward or leaves an edge, and only
+// after a load the heap had already refused.
+//
+// The other holders, and why they are safe: a Mudokon takes counted
+// references on the same three (Mudokon.cpp), and its factory asks the camera
+// for them first (Factory.cpp), so on a screen with a Mudokon the count is
+// above one and nothing is evicted. While a bank is out
+// (sTethysAbeBankOut) a copy can still be resident through such a camera; it
+// is then the CAMERA's, so the valve skips a bank already out (its one
+// reference would be the camera's, with a handle in the camera's array) and
+// Abe's destructor skips it too (Tethys_AbeBankIsOut).
+//
+// MEASURED (Mednafen, 490.ao.1, heap walked in save states, 2026-12-06; the
+// route: level select to Paramonia, the bell, Elum mounted then dismounted on
+// F1P01C03). This text used to say "not verified: that the three blocks sit
+// in the same stretch as the 177 KB run". They do: Abe's banks are the first
+// 340,256 B of the heap, and in 490.ao.1 the level's seven Path blocks and its
+// 34 Seq blocks, all locked, sat right after them (first-fit at the level
+// load), cutting the heap in two stretches the compactor never joins. The
+// valve fired (three banks out) and the same fatal came:
+//   wz F1P01C03 182k 02013d     us690800/969928 fr279128 mx179320
+// 279 KB free, in runs of 179,320 (below the paths), 91,568 (above them, the
+// hole ELMRIDE left) and 8,240, for a block of 186,384. The three small files
+// of the same dismount (ANEPRMNT, ABENOELM, ABEOMM, 28,808 B) had been staged
+// first, in the low stretch. So the cut itself goes (Tethys_TakeLockedHigh
+// below), and the valve stays, because the same dismount needs it too.
+// Measured on 490.ao.2, same route, same day (comment written after the
+// build): ABEBSIC's 186,368 B block is accepted with no bank given, then the
+// last file of the dismount (id 230, a 14,336 B block) finds 21,912 B free in
+// two pieces of 9,356 and 12,556, is refused, and the valve gives the three
+// banks at retry 20: `ev03`, Abe stands beside Elum. Abe shot afterwards: the
+// knock-back bank is read again at that instant. A second mount and dismount
+// pass with no retry.
+struct TethysAbeBank final
+{
+    u32 id;
+    const char_type* pFile;
+};
+static const TethysAbeBank kTethysAbeBanks[] = {
+    {static_cast<u32>(AOResourceID::kAbeknbkAOResID), "ABEKNBK.BAN"},
+    {static_cast<u32>(AOResourceID::kAbeedgeAOResID), "ABEEDGE.BAN"},
+    {static_cast<u32>(AOResourceID::kAbeknfdAOResID), "ABEKNFD.BAN"},
+};
+static const u32 kTethysAbeBankCount = sizeof(kTethysAbeBanks) / sizeof(kTethysAbeBanks[0]);
+static u8 sTethysAbeBankOut = 0;      // bit i: bank i handed back, its permanent reference not restored
+static bool sTethysAbeOwnsBanks = false; // an Abe exists and took the permanent references
+extern "C" volatile u32 Tethys_gAbeBankEvictions = 0; // banks handed back since boot: overlay row 28 `ev` (src/sys_saturn.cxx)
+
+// Abe::ctor_420770 (true, after its loads) and Abe's destructor (false, before
+// its frees). Either way no bank is out any more: the constructor has just
+// taken the references, the destructor is about to drop what is left.
+void Tethys_AbeBanksOwned(bool bOwned)
+{
+    sTethysAbeOwnsBanks = bOwned;
+    if (bOwned)
+    {
+        sTethysAbeBankOut = 0;
+    }
+}
+
+bool Tethys_AbeBankIsOut(u32 id)
+{
+    for (u32 i = 0; i < kTethysAbeBankCount; i++)
+    {
+        if (kTethysAbeBanks[i].id == id)
+        {
+            return (sTethysAbeBankOut & (1u << i)) != 0;
+        }
+    }
+    return false;
+}
+
+// The valve. Returns how many banks went back to the heap. The caller compacts.
+s32 Tethys_EvictIdleAbeBanks()
+{
+    if (!sTethysAbeOwnsBanks)
+    {
+        return 0;
+    }
+    s32 freed = 0;
+    for (u32 i = 0; i < kTethysAbeBankCount; i++)
+    {
+        if (sTethysAbeBankOut & (1u << i))
+        {
+            continue; // already out: a resident copy is a camera's, not Abe's
+        }
+        u8** ppRes = ResourceManager::GetLoadedResource_4554F0(
+            ResourceManager::Resource_Animation, kTethysAbeBanks[i].id, 0, 0);
+        if (!ppRes || ResourceManager::Get_Header_455620(ppRes)->field_4_ref_count != 1)
+        {
+            continue; // in use (Abe mid-motion, a Mudokon, a camera): not idle
+        }
+        ResourceManager::FreeResource_455550(ppRes);
+        sTethysAbeBankOut |= static_cast<u8>(1u << i);
+        Tethys_gAbeBankEvictions++;
+        freed++;
+    }
+    return freed;
+}
+
+// Abe::StateToAnimResource_4204F0, when its lookup by id missed. Null for any
+// id that is not one of the three, and for a bank that is not out (the miss is
+// then the original's own, left as it was). Otherwise the constructor's
+// sequence, then the use the caller wanted.
+u8** Tethys_FaultInAbeBank(u32 id)
+{
+    for (u32 i = 0; i < kTethysAbeBankCount; i++)
+    {
+        if (kTethysAbeBanks[i].id != id)
+        {
+            continue;
+        }
+        if (!(sTethysAbeBankOut & (1u << i)))
+        {
+            return nullptr;
+        }
+        ResourceManager::LoadResourceFile_455270(kTethysAbeBanks[i].pFile, nullptr);
+        if (!ResourceManager::GetLoadedResource_4554F0(ResourceManager::Resource_Animation, id, 1, 0))
+        {
+            return nullptr; // the heap refused the file: still out, asked again at the next use
+        }
+        sTethysAbeBankOut &= static_cast<u8>(~(1u << i));
+        return ResourceManager::GetLoadedResource_4554F0(ResourceManager::Resource_Animation, id, 1, 0);
+    }
+    return nullptr;
+}
+
+// SATURN 490.ao.2: A LEVEL'S LOCKED BLOCKS GO TO THE TOP OF THE HEAP.
+//
+// The paths (locked since 454.ao.1, Map::GetPathResourceBlockPtrs) and the
+// music sequences (locked by the original, SND_Load_Seqs_Impl keeps a raw
+// pointer to each) arrive through LoadResourceFile_455270, which stages
+// first-fit: they landed on the first free bytes of the heap, which at a level
+// load is right after whatever is resident, Abe's banks. Reclaim_Memory_455660
+// never carries a block across a locked one, so from then on the heap was two
+// stretches, and free memory on one side was of no use to a block that only
+// fits on the other. Measured on 490.ao.1 (banner above): 279 KB free, 179 KB
+// in the larger run, a 186 KB block refused, fatal.
+//
+// Every other locked block of the game asks eLastMatching and so sits at the
+// top (fonts, FG1 tables, the VAB header). This gives the two exceptions the
+// same address: one use is taken on the block the file left, a locked block of
+// the same type, id and size is asked at the top, the payload is copied, the
+// low block is freed. Nothing else can hold the low block yet: both callers
+// are the first to ask for it after the file load, and the copy is refused if
+// the count says otherwise (then the block is locked where it is, as before).
+// Refused softly too when the top has no room or the block asked is not above
+// the old one. Tethys_gLockedHigh / Tethys_gLockedLow count the two outcomes
+// since boot (read in a save state; no overlay field).
+//
+// A locked block that lands under a loan of the heap top stays under it after
+// the loan is gone (442.ao.2), so what matters is that no loan is held when
+// this runs. Walked in Mednafen on 490.ao.2 (comment written after the build):
+// Paramonia entered from the level select has one stretch of 881,524 B from
+// the base to the VAB header (340,256 B on 490.ao.1), RuptureFarms entered by
+// a new game one of 866,456 B once the intro film has returned its 131,088 B
+// block, which it takes AFTER the level's blocks are up and so below them.
+// 57 then 119 blocks moved, none left low, across menu, F1, menu, R1.
+extern "C" {
+volatile u32 Tethys_gLockedHigh = 0;
+volatile u32 Tethys_gLockedLow = 0;
+}
+
+u8** Tethys_TakeLockedHigh(u32 type, u32 id)
+{
+    u8** ppOld = ResourceManager::GetLoadedResource_4554F0(type, id, 1, 0);
+    if (!ppOld)
+    {
+        return nullptr;
+    }
+    ResourceManager::Header* pOld = ResourceManager::Get_Header_455620(ppOld);
+    if (pOld->field_4_ref_count == 1 && pOld->field_6_flags == 0 && pOld->field_0_size > sizeof(ResourceManager::Header))
+    {
+        const u32 payload = pOld->field_0_size - sizeof(ResourceManager::Header);
+        u8** ppNew = ResourceManager::Alloc_New_Resource_ImplEx(type, id, payload, true, ResourceManager::eLastMatching,
+                                                                false /*no compaction*/, false /*never fatal*/);
+        if (ppNew)
+        {
+            if (*ppNew > *ppOld)
+            {
+                memcpy(*ppNew, *ppOld, payload);
+                ResourceManager::FreeResource_455550(ppOld);
+                Tethys_gLockedHigh++;
+                return ppNew;
+            }
+            ResourceManager::FreeResource_455550(ppNew);
+        }
+    }
+    // Left where it is. Not counted when it was locked already: two entries of
+    // the sequence table can name one block, and the second finds it moved.
+    pOld = ResourceManager::Get_Header_455620(ppOld);
+    if (!(pOld->field_6_flags & ResourceManager::ResourceHeaderFlags::eLocked))
+    {
+        pOld->field_6_flags |= ResourceManager::ResourceHeaderFlags::eLocked;
+        Tethys_gLockedLow++;
+    }
+    return ppOld;
+}
+
 // SATURN 442.ao.1 -- THE MENU PINS: three main-menu pages kept in RAM WITHOUT a
 // cart, so that coming back to them costs no CD at all.
 //
@@ -1179,6 +1408,23 @@ public:
                         {
                             Tethys_ReleaseStickyResources();
                             Tethys_MenuPinsRelease(); // 442.ao.1: a lender, so it pays first
+                            const s16 savedPending = sResources_Pending_Loading_9F0E38;
+                            sResources_Pending_Loading_9F0E38 = 0;
+                            ResourceManager::Reclaim_Memory_455660(0);
+                            ResourceManager::Reclaim_Memory_455660(0);
+                            ResourceManager::Reclaim_Memory_455660(0);
+                            sResources_Pending_Loading_9F0E38 = savedPending;
+                        }
+
+                        // SATURN 490.ao.1: ten retries after the rung above, if
+                        // the block still has no home, Abe's three idle banks
+                        // go back to the heap (Tethys_EvictIdleAbeBanks, with
+                        // the field report behind it) and the same masked
+                        // compaction runs again. After the sticky references,
+                        // not with them: those cost a re-read at a later
+                        // screen, these cost one in the middle of play.
+                        if (Tethys_gState0Retries % 100 == 20 && Tethys_EvictIdleAbeBanks() > 0)
+                        {
                             const s16 savedPending = sResources_Pending_Loading_9F0E38;
                             sResources_Pending_Loading_9F0E38 = 0;
                             ResourceManager::Reclaim_Memory_455660(0);
@@ -3565,6 +3811,18 @@ EXPORT s16 CC ResourceManager::LoadResourceFile_455270(const char_type* filename
     {
         ResourceManager::Reclaim_Memory_455660(0);
         ppRes = ResourceManager::Allocate_New_Block_454FE0(size, allocMethod);
+#ifdef TETHYS_SATURN
+        // SATURN 490.ao.1: the blocking twin of the state-0 rung. This path
+        // gives up in silence (the caller then finds no resource), so Abe's
+        // idle banks are spent before it does. Reclaim is a no-op while files
+        // are pending, and the LoadingLoop above has just drained them.
+        if (!ppRes && Tethys_EvictIdleAbeBanks() > 0)
+        {
+            ResourceManager::Reclaim_Memory_455660(0);
+            ResourceManager::Reclaim_Memory_455660(0);
+            ppRes = ResourceManager::Allocate_New_Block_454FE0(size, allocMethod);
+        }
+#endif
         if (!ppRes)
         {
             return 0;

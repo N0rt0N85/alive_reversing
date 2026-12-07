@@ -69,6 +69,14 @@ extern "C" s32 Tethys_PadBHeld(void); // SATURN 448.ao.8: src/sys_saturn.cxx
 
 namespace AO {
 
+#ifdef TETHYS_SATURN
+// SATURN 490.ao.1: ResourceManager.cpp, "THREE OF ABE'S PERMANENT BANKS ARE A
+// LOAN THE HEAP CAN CALL IN" (ABEKNBK, ABEEDGE, ABEKNFD).
+void Tethys_AbeBanksOwned(bool bOwned);
+bool Tethys_AbeBankIsOut(u32 id);
+u8** Tethys_FaultInAbeBank(u32 id);
+#endif
+
 ALIVE_VAR(1, 0x5076E4, s16, gAbeInvulnerableCheat_5076E4, 0);
 ALIVE_VAR(1, 0x5076F8, s16, gAbeInvisibleCheat_5076F8, 0);
 
@@ -925,6 +933,13 @@ Abe* Abe::ctor_420770(s32 frameTableOffset, s32 /*r*/, s32 /*g*/, s32 /*b*/)
         ResourceManager::GetLoadedResource_4554F0(ResourceManager::Resource_Animation, AOResourceID::kAbeknbkAOResID, 1, 0);
     }
 
+#ifdef TETHYS_SATURN
+    // SATURN 490.ao.1: ABEEDGE, ABEKNFD and ABEKNBK each carry this Abe's
+    // permanent reference from here on, which is what lets the heap borrow
+    // them (ResourceManager.cpp, Tethys_EvictIdleAbeBanks).
+    Tethys_AbeBanksOwned(true);
+#endif
+
     ResourceManager::LoadResourceFile_455270("ABENOELM.BND", nullptr);
     ResourceManager::GetLoadedResource_4554F0(ResourceManager::Resource_Animation, AOResourceID::kAbefallAOResID, 1, 0);
     ResourceManager::GetLoadedResource_4554F0(ResourceManager::Resource_Animation, AOResourceID::kAbesmashAOResID, 1, 0);
@@ -1058,17 +1073,41 @@ BaseGameObject* Abe::dtor_420C80()
         }
     }
 
-    ppRes = ResourceManager::GetLoadedResource_4554F0(ResourceManager::Resource_Animation, AOResourceID::kAbeedgeAOResID, 0, 0);
-    ResourceManager::FreeResource_455550(ppRes);
+#ifdef TETHYS_SATURN
+    // SATURN 490.ao.1: a bank the heap borrowed (ResourceManager.cpp,
+    // Tethys_EvictIdleAbeBanks) no longer carries this Abe's reference. A copy
+    // found resident is then a camera's, with a handle in the camera's array:
+    // freeing it here would be freeing it for the camera, which frees it again.
+    const bool bEdgeOut = Tethys_AbeBankIsOut(AOResourceID::kAbeedgeAOResID);
+    const bool bKnbkOut = Tethys_AbeBankIsOut(AOResourceID::kAbeknbkAOResID);
+    const bool bKnfdOut = Tethys_AbeBankIsOut(AOResourceID::kAbeknfdAOResID);
+    Tethys_AbeBanksOwned(false); // no borrowing from here on
+#else
+    const bool bEdgeOut = false;
+    const bool bKnbkOut = false;
+    const bool bKnfdOut = false;
+#endif
+
+    if (!bEdgeOut)
+    {
+        ppRes = ResourceManager::GetLoadedResource_4554F0(ResourceManager::Resource_Animation, AOResourceID::kAbeedgeAOResID, 0, 0);
+        ResourceManager::FreeResource_455550(ppRes);
+    }
 
     ppRes = ResourceManager::GetLoadedResource_4554F0(ResourceManager::Resource_Animation, AOResourceID::kAbefallAOResID, 0, 0);
     ResourceManager::FreeResource_455550(ppRes);
 
-    ppRes = ResourceManager::GetLoadedResource_4554F0(ResourceManager::Resource_Animation, AOResourceID::kAbeknbkAOResID, 0, 0);
-    ResourceManager::FreeResource_455550(ppRes);
+    if (!bKnbkOut)
+    {
+        ppRes = ResourceManager::GetLoadedResource_4554F0(ResourceManager::Resource_Animation, AOResourceID::kAbeknbkAOResID, 0, 0);
+        ResourceManager::FreeResource_455550(ppRes);
+    }
 
-    ppRes = ResourceManager::GetLoadedResource_4554F0(ResourceManager::Resource_Animation, AOResourceID::kAbeknfdAOResID, 0, 0);
-    ResourceManager::FreeResource_455550(ppRes);
+    if (!bKnfdOut)
+    {
+        ppRes = ResourceManager::GetLoadedResource_4554F0(ResourceManager::Resource_Animation, AOResourceID::kAbeknfdAOResID, 0, 0);
+        ResourceManager::FreeResource_455550(ppRes);
+    }
 
     ppRes = ResourceManager::GetLoadedResource_4554F0(ResourceManager::Resource_Animation, AOResourceID::kAbeommAOResID, 0, 0);
     ResourceManager::FreeResource_455550(ppRes);
@@ -1977,6 +2016,17 @@ u8** Abe::StateToAnimResource_4204F0(s16 motion)
             }
 
             u8** ppRes = ResourceManager::GetLoadedResource_4554F0(ResourceManager::Resource_Animation, resourceID, 1, 0);
+#ifdef TETHYS_SATURN
+            // SATURN 490.ao.1: ABEKNBK, ABEEDGE or ABEKNFD handed back to the
+            // heap under a refused load (ResourceManager.cpp,
+            // Tethys_EvictIdleAbeBanks): read the file again now, as the
+            // constructor did. Null for any other id, and the line below then
+            // stands as it did.
+            if (!ppRes)
+            {
+                ppRes = Tethys_FaultInAbeBank(static_cast<u32>(resourceID));
+            }
+#endif
             if (!ppRes)
             {
                 LOG_ERROR("Abe resource failed to load " << resourceID);

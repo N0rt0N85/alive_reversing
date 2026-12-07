@@ -2096,6 +2096,10 @@ void Map::FreePathResourceBlocks()
     }
 }
 
+#ifdef TETHYS_SATURN
+u8** Tethys_TakeLockedHigh(u32 type, u32 id); // SATURN 490.ao.2: ResourceManager.cpp
+#endif
+
 void Map::GetPathResourceBlockPtrs()
 {
     // Get pointer to each PATH
@@ -2116,7 +2120,10 @@ void Map::GetPathResourceBlockPtrs()
         // it refuses. A locked block is never moved and still goes with its
         // last ref (FreeResource_Impl_4555B0 clears the flag), so the level
         // change frees it as before.
-        sPathsArrayExtended.field_0_pPathRecs[i] = ResourceManager::GetLoadedResource_4554F0(ResourceManager::Resource_Path, i, TRUE, TRUE);
+        // SATURN 490.ao.2: and it is locked at the TOP of the heap, not where
+        // the file load left it (first-fit, right after Abe's banks, where it
+        // cut the heap in two: ResourceManager.cpp, Tethys_TakeLockedHigh).
+        sPathsArrayExtended.field_0_pPathRecs[i] = Tethys_TakeLockedHigh(ResourceManager::Resource_Path, i);
 #else
         sPathsArrayExtended.field_0_pPathRecs[i] = ResourceManager::GetLoadedResource_4554F0(ResourceManager::Resource_Path, i, TRUE, FALSE);
 #endif
