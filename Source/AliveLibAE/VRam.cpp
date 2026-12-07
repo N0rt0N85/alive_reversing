@@ -303,6 +303,113 @@ EXPORT s32 CC Vram_alloc_block_4957B0(PSX_RECT* pRect, s32 depth)
     return 1;
 }
 
+#if defined(TETHYS_SATURN) && !defined(TETHYS_GAME_AE)
+// SATURN (495.ao.1): THE HOLE AN OBJECT JUST LEFT IS TRIED FIRST.
+//
+// MEASURED [Mednafen 1.32.1, test build of 2026-12-07, no cartridge, L1P06C06,
+// the three Sligs firing, 211 ticks, 47 live rects]: each shot builds a muzzle
+// flash and a shell, each of them runs one Animation::Init_402D20, and the
+// search below cost 1.65 ms a call, 2.5 ms a tick, out of about 30 ms of work
+// a tick. The flash and the shell live a few frames: the rect one of them
+// frees is the rect the next one is about to ask for, and the stock walk
+// finds it again from row 0, one failed row after another.
+//
+// So the last few freed rects are kept, and a request of the SAME width and
+// height first asks whether one of them is still free. Nothing else changes:
+// the candidate is a rect the stock search itself returned, it is accepted
+// only under the stock rules re-applied to this request (the page-window rule
+// of Vram_Is_Area_Free for THIS depth, the legal rows of Vram_alloc_block, no
+// overlap with any live rect, by the stock overlap test), and a request it
+// cannot serve goes to the stock search untouched.
+//
+// WHAT IT IS NOT. Not bt999 (the inner scan of Vram_Is_Area_Free is not
+// touched) and not a shared rect (src/vram_placer.cxx: our texture slot is
+// keyed by position, two live animations on one rect is one texture): a rect
+// leaves the list the moment it is handed out, and it only enters the list
+// when the game frees it.
+//
+// The position CAN differ from the stock first fit. It is a free, legal rect
+// either way; reusing the exact hole of the same size is the placement that
+// fragments least. Oddysee only: Exoddus keeps the stock path until it is
+// measured there.
+//
+// MEASURED AFTER [same screen, test builds of 2026-12-07 with a switch written
+// in an emulator state]: 0.2 ms a call instead of 1.65, 1.41 of the 1.50
+// requests a tick served from the list. The pictures: 34 game images in a row,
+// the same picture at every one, pixel for pixel, with the list on and off.
+// NEVER RUN ON A CONSOLE as of this writing.
+namespace {
+const s32 kTethysVramHoles = 8;
+PSX_RECT sTethysVramHoles[kTethysVramHoles] = {}; // w == 0: empty
+u8 sTethysVramHoleNext = 0;
+
+void Tethys_VramHolePut(const PSX_RECT& r)
+{
+    sTethysVramHoles[sTethysVramHoleNext] = r;
+    sTethysVramHoleNext = static_cast<u8>((sTethysVramHoleNext + 1) % kTethysVramHoles);
+}
+
+bool Tethys_VramHoleTake(PSX_RECT* pRect, s32 depth)
+{
+    const s32 w = pRect->w;
+    const s32 h = pRect->h;
+    if (w <= 0 || h <= 0)
+    {
+        return false;
+    }
+    const s32 depthShift = 2 - depth;
+    for (s32 m = 0; m < kTethysVramHoles; m++)
+    {
+        PSX_RECT& e = sTethysVramHoles[m];
+        if (e.w != w || e.h != h)
+        {
+            continue;
+        }
+        const s32 x = e.x;
+        const s32 y = e.y;
+        // Vram_Is_Area_Free's own acceptance of x, for this request's depth.
+        if (x < 0 || x + w > 1024 || (w << depthShift) + ((x & 63) << depthShift) > 256)
+        {
+            continue;
+        }
+        // Vram_alloc_block's legal rows, by its own split on the area.
+        bool bRowOk;
+        if (h * w >= 1024)
+        {
+            bRowOk = y >= 0 && y + h <= 512 && (y % 256) + h <= 256;
+        }
+        else
+        {
+            bRowOk = y >= 0 && (h + y <= 255 || (y >= 256 && y < 512 - h));
+        }
+        if (!bRowOk)
+        {
+            continue;
+        }
+        bool bFree = true;
+        for (s32 i = 0; i < sVramNumberOfAllocations_5CC888; i++)
+        {
+            if (Vram_rects_overlap_4959E0(&e, &sVramAllocations_5CB888[i]))
+            {
+                bFree = false;
+                break;
+            }
+        }
+        if (!bFree)
+        {
+            e.w = 0; // somebody else lives there now
+            continue;
+        }
+        pRect->x = static_cast<s16>(x);
+        pRect->y = static_cast<s16>(y);
+        e.w = 0;
+        return true;
+    }
+    return false;
+}
+} // namespace
+#endif
+
 EXPORT s16 CC Vram_alloc_4956C0(u16 width, s16 height, u16 colourDepth, PSX_RECT* pRect)
 {
     PSX_RECT rect = {};
@@ -311,6 +418,16 @@ EXPORT s16 CC Vram_alloc_4956C0(u16 width, s16 height, u16 colourDepth, PSX_RECT
 
     rect.w = Vram_calc_width_4955A0(width, depth);
     rect.h = height;
+
+#if defined(TETHYS_SATURN) && !defined(TETHYS_GAME_AE)
+    // SATURN (495.ao.1): see Tethys_VramHoleTake above.
+    if (sVramNumberOfAllocations_5CC888 < kMaxAllocs && rect.w <= 1024 && rect.h <= 512 && Tethys_VramHoleTake(&rect, depth))
+    {
+        sVramAllocations_5CB888[sVramNumberOfAllocations_5CC888++] = rect;
+        *pRect = rect;
+        return 1;
+    }
+#endif
 
     if (sVramNumberOfAllocations_5CC888 >= kMaxAllocs || !Vram_alloc_block_4957B0(&rect, depth))
     {
@@ -340,6 +457,12 @@ EXPORT void CC Vram_init_495660()
     }
     sbDebugFontLoaded_BB4A24 = 0;
     sVramNumberOfAllocations_5CC888 = 0;
+#if defined(TETHYS_SATURN) && !defined(TETHYS_GAME_AE)
+    for (s32 i = 0; i < kTethysVramHoles; i++)
+    {
+        sTethysVramHoles[i] = {}; // SATURN (495.ao.1): an empty table has no holes to remember
+    }
+#endif
 }
 
 EXPORT void CC Vram_alloc_explicit_4955F0(s16 x, s16 y, s16 w, s16 h)
@@ -376,6 +499,9 @@ EXPORT void CC Vram_free_495A60(PSX_Point xy, PSX_Point wh)
     {
         if (sVramAllocations_5CB888[i].x == xy.field_0_x && sVramAllocations_5CB888[i].y == xy.field_2_y && sVramAllocations_5CB888[i].w == wh.field_0_x && sVramAllocations_5CB888[i].h == wh.field_2_y)
         {
+#if defined(TETHYS_SATURN) && !defined(TETHYS_GAME_AE)
+            Tethys_VramHolePut(sVramAllocations_5CB888[i]); // SATURN (495.ao.1): see Tethys_VramHoleTake
+#endif
             // Copy the last element to this one
             sVramAllocations_5CB888[i] = sVramAllocations_5CB888[sVramNumberOfAllocations_5CC888 - 1];
 

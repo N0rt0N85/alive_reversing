@@ -40,6 +40,7 @@ extern "C" unsigned int Tethys_gAnDecode;
 // DECODE (d is 3-22 a tick), which is the cheap end of every bracket this port
 // has ever carried.
 extern "C" unsigned int Tethys_gDcRaw;
+extern "C" unsigned char Tethys_gUpHalfHint; // 495.ao.1: src/renderer_saturn.cxx, read by Upload
 // SATURN bt1138: the decompression-destination A/B -- see the type 4/5 case.
 // 414.ao.1: the size is bound at runtime WITH the pointer (32 KiB with a cart,
 // 16 KiB without one -- src/main.cxx) and reads 0 when there is no scratch.
@@ -920,6 +921,30 @@ void Animation::UploadTexture(const FrameHeader* pFrameHeader, const PSX_RECT& v
 {
     IRenderer& renderer = *IRenderer::GetRenderer();
 #ifdef TETHYS_SATURN
+    // SATURN (495.ao.1): TELL THE RENDERER WHERE THIS CEL WILL BE DRAWN. A cel of
+    // the far plane (sprite scale 0.5) is drawn from a texture halved in each
+    // direction; the renderer writes it halved straight away when it knows, and
+    // saves the full copy and the pass that halved it at draw time
+    // (src/renderer_saturn.cxx, Upload). The scale is the OWNER's, read now: an
+    // object that changes plane writes field_BC_sprite_scale in its VUpdate,
+    // before this decode, while field_14_scale is only refreshed by its next
+    // VRender. For an animation that is not its owner's field_10_anim (a mine's
+    // light, a rope's segments), field_14_scale is the only scale there is and
+    // nothing changes it after the constructor. The renderer reads the hint and
+    // clears it in its Upload; when no Upload follows, the next one overwrites it.
+    {
+        FP tethysScale = field_14_scale;
+        BaseGameObject* const pOwner = field_94_pGameObj;
+        if (pOwner && pOwner->field_6_flags.Get(BaseGameObject::eIsBaseAnimatedWithPhysicsObj_Bit5))
+        {
+            BaseAnimatedWithPhysicsGameObject* const pPhys = static_cast<BaseAnimatedWithPhysicsGameObject*>(pOwner);
+            if (this == &pPhys->field_10_anim)
+            {
+                tethysScale = pPhys->field_BC_sprite_scale;
+            }
+        }
+        Tethys_gUpHalfHint = (tethysScale == FP_FromDouble(0.5)) ? 1 : 0;
+    }
     // SATURN ROOT FIX (ao242.17) -- pFrameHeader IS A RAW DEREF OF A MOVABLE
     // BLOCK, AND EVERYTHING BELOW CAN MOVE IT.
     //
