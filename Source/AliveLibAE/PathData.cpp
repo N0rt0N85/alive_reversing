@@ -9,25 +9,33 @@
 // Forward declare to avoid bringing in all of Sys_common.hpp (todo: should prob go in its own header)
 [[noreturn]] void ALIVE_FATAL(const char_type*);
 
-// SATURN (U1a A2, decision D-B4, AO's bt1082 twin): 99 -> 32. Every [kMaxPaths]
-// array below lands in HWRAM .data because its initializers are non-zero; with
-// the factory table by value they were 12 x 104,148 B. The highest path index
-// any AE level uses is 29 (BR, measured in the PC data; every array is dense to
-// its count), so 32 keeps three spare, as AO's 24 kept three over its 21.
-// PathData and CollisionInfo are never indexed by a runtime path number except
-// through Path_Get_Bly_Record_460F30, which now names an index past the bound.
-// Every {..., kObjectFactory} initializer is {..., &kObjectFactory}: the
-// table is a pointer (PathData.hpp).
+// SATURN (U1a A2, decision D-B4, AO's bt1082 twin): 99 -> 32. kMaxPaths is
+// still the bound of a path NUMBER (Path_Get_Num_Paths, Map.cpp's
+// kTethysPathSlots), not the length of the tables below any more. The highest
+// path index any AE level uses is 29 (BR, measured in the PC data; every table
+// is dense to its count). Every {..., kObjectFactory} initializer is
+// {..., &kObjectFactory}: the table is a pointer (PathData.hpp).
+// SATURN (501.ae.1): EACH TABLE IS AS LONG AS ITS INITIALIZER. The 36 tables
+// were [kMaxPaths] each, 12 levels x 32 x (32 + 28 + 16) B = 29,184 B of HWRAM
+// .data (the map of 499.ae.1) for 127 paths written; dense, 139 rows with each
+// level's null row 0, they are 10,564 B. The zeroed tail they dropped is what a
+// path past its level's count read: Path_Get_Bly_Record_460F30 now answers
+// kNullPathBlyRec for it (the same bytes, all zero), and the three tables of one
+// level must have one length (static_assert below). The one writer that indexed
+// them by a number from the data, Path_Set_NewData_FromLvls (a Pxtd chunk,
+// PathDataExtensions.cpp), is not called by the Saturn boot (Game.cpp, L5): not
+// in the image. The tools reading these initializers (tools/ae: ae_path_convert,
+// ae_path, mesures/gaz/gas_census) take [] as they took [kMaxPaths].
 const u32 kMaxPaths = 32;
 
 const PathData kNullPathEntry = {};
 
-static PathData ST_PathData[kMaxPaths] = {
+static PathData ST_PathData[] = {
     kNullPathEntry,
     {0, 0, 2625, 2340, 375, 260, 375, 260, 504, 660, 375, 260, &kObjectFactory},
 };
 
-static PathData MI_PathData[kMaxPaths] = {
+static PathData MI_PathData[] = {
     kNullPathEntry,
     {0, 0, 5625, 2340, 375, 260, 375, 260, 2980, 11796, 1875, 0, &kObjectFactory},
     {0, 0, 4125, 2600, 375, 260, 375, 260, 3860, 8772, 0, 0, &kObjectFactory},
@@ -43,7 +51,7 @@ static PathData MI_PathData[kMaxPaths] = {
     {0, 0, 3750, 780, 375, 260, 375, 260, 1160, 4816, 375, 0, &kObjectFactory},
 };
 
-static PathData NE_PathData[kMaxPaths] = {
+static PathData NE_PathData[] = {
     kNullPathEntry,
     {0, 0, 1875, 1300, 375, 260, 375, 260, 740, 2268, 0, 0, &kObjectFactory},
     {0, 0, 2250, 2080, 375, 260, 375, 260, 2404, 5496, 1875, 520, &kObjectFactory},
@@ -54,7 +62,7 @@ static PathData NE_PathData[kMaxPaths] = {
     {0, 0, 2625, 780, 375, 260, 375, 260, 588, 3356, 750, 520, &kObjectFactory},
 };
 
-static PathData PV_PathData[kMaxPaths] = {
+static PathData PV_PathData[] = {
     kNullPathEntry,
     {0, 0, 5250, 1560, 375, 260, 375, 260, 3192, 6548, 0, 520, &kObjectFactory},
     {0, 0, 1500, 260, 375, 260, 375, 260, 212, 772, 3375, 1820, &kObjectFactory},
@@ -73,7 +81,7 @@ static PathData PV_PathData[kMaxPaths] = {
     {0, 0, 1500, 1040, 375, 260, 375, 260, 648, 2128, 1125, 520, &kObjectFactory},
 };
 
-static PathData SV_PathData[kMaxPaths] = {
+static PathData SV_PathData[] = {
     kNullPathEntry,
     {0, 0, 3000, 520, 375, 260, 375, 260, 768, 3076, 375, 0, &kObjectFactory},
     {0, 0, 1500, 1560, 375, 260, 375, 260, 1872, 5068, 375, 0, &kObjectFactory},
@@ -91,7 +99,7 @@ static PathData SV_PathData[kMaxPaths] = {
     {0, 0, 2250, 780, 375, 260, 375, 260, 1204, 3024, 375, 520, &kObjectFactory},
 };
 
-static PathData FD_PathData[kMaxPaths] = {
+static PathData FD_PathData[] = {
     kNullPathEntry,
     {0, 0, 3000, 1560, 375, 260, 375, 260, 1124, 3992, 3375, 520, &kObjectFactory},
     {0, 0, 3000, 2080, 375, 260, 375, 260, 2372, 7184, 2625, 1560, &kObjectFactory},
@@ -109,7 +117,7 @@ static PathData FD_PathData[kMaxPaths] = {
     {0, 0, 1500, 780, 375, 260, 375, 260, 396, 1256, 375, 1300, &kObjectFactory},
 };
 
-static PathData BA_PathData[kMaxPaths] = {
+static PathData BA_PathData[] = {
     kNullPathEntry,
     {0, 0, 2250, 2080, 375, 260, 375, 260, 2444, 7612, 375, 0, &kObjectFactory},
     {0, 0, 1125, 1040, 375, 260, 375, 260, 336, 1536, 0, 0, &kObjectFactory},
@@ -129,7 +137,7 @@ static PathData BA_PathData[kMaxPaths] = {
     {0, 0, 750, 260, 375, 260, 375, 260, 156, 936, 375, 260, &kObjectFactory},
 };
 
-static PathData BW_PathData[kMaxPaths] = {
+static PathData BW_PathData[] = {
     kNullPathEntry,
     {0, 0, 3750, 1820, 375, 260, 375, 260, 1820, 4412, 0, 0, &kObjectFactory},
     {0, 0, 3750, 2080, 375, 260, 375, 260, 3160, 9076, 0, 0, &kObjectFactory},
@@ -147,7 +155,7 @@ static PathData BW_PathData[kMaxPaths] = {
     {0, 0, 3000, 780, 375, 260, 375, 260, 832, 2180, 750, 520, &kObjectFactory},
 };
 
-static PathData BR_PathData[kMaxPaths] = {
+static PathData BR_PathData[] = {
     kNullPathEntry,
     {0, 0, 3000, 1040, 375, 260, 375, 260, 1836, 6272, 0, 0, &kObjectFactory},
     {0, 0, 4500, 1820, 375, 260, 375, 260, 2512, 5592, 375, 780, &kObjectFactory},
@@ -180,18 +188,18 @@ static PathData BR_PathData[kMaxPaths] = {
     {0, 0, 3000, 780, 375, 260, 375, 260, 552, 3284, 0, 1040, &kObjectFactory},
 };
 
-static PathData BM_PathData[kMaxPaths] = {
+static PathData BM_PathData[] = {
     kNullPathEntry,
     {0, 0, 2625, 2600, 375, 260, 375, 260, 2560, 8488, 375, 0, &kObjectFactory},
 };
 
-static PathData TL_PathData[kMaxPaths] = {
+static PathData TL_PathData[] = {
     kNullPathEntry,
     {0, 0, 1125, 260, 375, 260, 375, 260, 424, 740, 375, 260, &kObjectFactory},
     {0, 0, 1875, 1820, 375, 260, 375, 260, 860, 1672, 375, 0, &kObjectFactory},
 };
 
-static PathData CR_PathData[kMaxPaths] = {
+static PathData CR_PathData[] = {
     kNullPathEntry,
     {0, 0, 3750, 1820, 375, 260, 375, 260, 560, 592, 375, 520, &kObjectFactory},
     {0, 0, 3750, 1300, 375, 260, 375, 260, 400, 416, 375, 260, &kObjectFactory},
@@ -201,11 +209,11 @@ static PathData CR_PathData[kMaxPaths] = {
 
 const CollisionInfo kNullCollisionInfo = {};
 
-static CollisionInfo ST_CollisionInfo[kMaxPaths] = {
+static CollisionInfo ST_CollisionInfo[] = {
     kNullCollisionInfo,
     {Collisions::Factory_4188A0, 0, 0, 2625, 2340, 504, 0, 375, 260}};
 
-static CollisionInfo MI_CollisionInfo[kMaxPaths] = {
+static CollisionInfo MI_CollisionInfo[] = {
     kNullCollisionInfo,
     {Collisions::Factory_4188A0, 0, 0, 5625, 2340, 1080, 95, 375, 260},
     {Collisions::Factory_4188A0, 0, 0, 4125, 2600, 880, 149, 375, 260},
@@ -220,7 +228,7 @@ static CollisionInfo MI_CollisionInfo[kMaxPaths] = {
     {Collisions::Factory_4188A0, 0, 0, 1500, 1300, 160, 15, 375, 260},
     {Collisions::Factory_4188A0, 0, 0, 3750, 780, 240, 46, 375, 260}};
 
-static CollisionInfo NE_CollisionInfo[kMaxPaths] = {
+static CollisionInfo NE_CollisionInfo[] = {
     kNullCollisionInfo,
     {Collisions::Factory_4188A0, 0, 0, 1875, 1300, 200, 27, 375, 260},
     {Collisions::Factory_4188A0, 0, 0, 2250, 2080, 384, 101, 375, 260},
@@ -230,7 +238,7 @@ static CollisionInfo NE_CollisionInfo[kMaxPaths] = {
     {Collisions::Factory_4188A0, 0, 0, 3000, 1040, 256, 21, 375, 260},
     {Collisions::Factory_4188A0, 0, 0, 2625, 780, 168, 21, 375, 260}};
 
-static CollisionInfo PV_CollisionInfo[kMaxPaths] = {
+static CollisionInfo PV_CollisionInfo[] = {
     kNullCollisionInfo,
     {Collisions::Factory_4188A0, 0, 0, 5250, 1560, 672, 126, 375, 260},
     {Collisions::Factory_4188A0, 0, 0, 1500, 260, 32, 9, 375, 260},
@@ -248,7 +256,7 @@ static CollisionInfo PV_CollisionInfo[kMaxPaths] = {
     {Collisions::Factory_4188A0, 0, 0, 1125, 1040, 96, 28, 375, 260},
     {Collisions::Factory_4188A0, 0, 0, 1500, 1040, 128, 26, 375, 260}};
 
-static CollisionInfo SV_CollisionInfo[kMaxPaths] = {
+static CollisionInfo SV_CollisionInfo[] = {
     kNullCollisionInfo,
     {Collisions::Factory_4188A0, 0, 0, 3000, 520, 128, 32, 375, 260},
     {Collisions::Factory_4188A0, 0, 0, 1500, 1560, 192, 84, 375, 260},
@@ -265,7 +273,7 @@ static CollisionInfo SV_CollisionInfo[kMaxPaths] = {
     {Collisions::Factory_4188A0, 0, 0, 1875, 520, 80, 22, 375, 260},
     {Collisions::Factory_4188A0, 0, 0, 2250, 780, 144, 53, 375, 260}};
 
-static CollisionInfo FD_CollisionInfo[kMaxPaths] = {
+static CollisionInfo FD_CollisionInfo[] = {
     kNullCollisionInfo,
     {Collisions::Factory_4188A0, 0, 0, 3000, 1560, 384, 37, 375, 260},
     {Collisions::Factory_4188A0, 0, 0, 3000, 2080, 512, 93, 375, 260},
@@ -282,7 +290,7 @@ static CollisionInfo FD_CollisionInfo[kMaxPaths] = {
     {Collisions::Factory_4188A0, 0, 0, 1500, 260, 32, 85, 375, 260},
     {Collisions::Factory_4188A0, 0, 0, 1500, 780, 96, 15, 375, 260}};
 
-static CollisionInfo BA_CollisionInfo[kMaxPaths] = {
+static CollisionInfo BA_CollisionInfo[] = {
     kNullCollisionInfo,
     {Collisions::Factory_4188A0, 0, 0, 2250, 2080, 384, 103, 375, 260},
     {Collisions::Factory_4188A0, 0, 0, 1125, 1040, 96, 12, 375, 260},
@@ -301,7 +309,7 @@ static CollisionInfo BA_CollisionInfo[kMaxPaths] = {
     {Collisions::Factory_4188A0, 0, 0, 750, 780, 48, 16, 375, 260},
     {Collisions::Factory_4188A0, 0, 0, 750, 260, 16, 7, 375, 260}};
 
-static CollisionInfo BW_CollisionInfo[kMaxPaths] = {
+static CollisionInfo BW_CollisionInfo[] = {
     kNullCollisionInfo,
     {Collisions::Factory_4188A0, 0, 0, 3750, 1820, 560, 63, 375, 260},
     {Collisions::Factory_4188A0, 0, 0, 3750, 2080, 640, 126, 375, 260},
@@ -318,7 +326,7 @@ static CollisionInfo BW_CollisionInfo[kMaxPaths] = {
     {Collisions::Factory_4188A0, 0, 0, 1500, 520, 64, 27, 375, 260},
     {Collisions::Factory_4188A0, 0, 0, 3000, 780, 192, 32, 375, 260}};
 
-static CollisionInfo BR_CollisionInfo[kMaxPaths] = {
+static CollisionInfo BR_CollisionInfo[] = {
     kNullCollisionInfo,
     {Collisions::Factory_4188A0, 0, 0, 3000, 1040, 256, 79, 375, 260},
     {Collisions::Factory_4188A0, 0, 0, 4500, 1820, 672, 92, 375, 260},
@@ -350,16 +358,16 @@ static CollisionInfo BR_CollisionInfo[kMaxPaths] = {
     {Collisions::Factory_4188A0, 0, 0, 1500, 520, 64, 16, 375, 260},
     {Collisions::Factory_4188A0, 0, 0, 3000, 780, 192, 18, 375, 260}};
 
-static CollisionInfo BM_CollisionInfo[kMaxPaths] = {
+static CollisionInfo BM_CollisionInfo[] = {
     kNullCollisionInfo,
     {Collisions::Factory_4188A0, 0, 0, 2625, 2600, 560, 100, 375, 260}};
 
-static CollisionInfo TL_CollisionInfo[kMaxPaths] = {
+static CollisionInfo TL_CollisionInfo[] = {
     kNullCollisionInfo,
     {Collisions::Factory_4188A0, 0, 0, 1125, 260, 24, 20, 375, 260},
     {Collisions::Factory_4188A0, 0, 0, 1875, 1820, 280, 29, 375, 260}};
 
-static CollisionInfo CR_CollisionInfo[kMaxPaths] = {
+static CollisionInfo CR_CollisionInfo[] = {
     kNullCollisionInfo,
     {Collisions::Factory_4188A0, 0, 0, 3750, 1820, 560, 0, 375, 260},
     {Collisions::Factory_4188A0, 0, 0, 3750, 1300, 400, 0, 375, 260}};
@@ -368,11 +376,11 @@ static CollisionInfo CR_CollisionInfo[kMaxPaths] = {
 
 const PathBlyRec kNullPathBlyRec = {};
 
-static PathBlyRec ST_PathBlyRecInfo[kMaxPaths] = {
+static PathBlyRec ST_PathBlyRecInfo[] = {
     kNullPathBlyRec,
     {"STP1.BLY", &ST_PathData[1], &ST_CollisionInfo[1], 256, 0}};
 
-static PathBlyRec MI_PathBlyRecInfo[kMaxPaths] = {
+static PathBlyRec MI_PathBlyRecInfo[] = {
     kNullPathBlyRec,
     {"MIP1.BLY", &MI_PathData[1], &MI_CollisionInfo[1], 1796, 2312},
     {"MIP2.BLY", &MI_PathData[2], &MI_CollisionInfo[2], 2565, 3083},
@@ -387,7 +395,7 @@ static PathBlyRec MI_PathBlyRecInfo[kMaxPaths] = {
     {"MIP11.BLY", &MI_PathData[11], &MI_CollisionInfo[11], 1796, 2312},
     {"MIP12.BLY", &MI_PathData[12], &MI_CollisionInfo[12], 4882, 5396}};
 
-static PathBlyRec NE_PathBlyRecInfo[kMaxPaths] = {
+static PathBlyRec NE_PathBlyRecInfo[] = {
     kNullPathBlyRec,
     {"NEP1.BLY", &NE_PathData[1], &NE_CollisionInfo[1], 7966, 8480},
     {"NEP2.BLY", &NE_PathData[2], &NE_CollisionInfo[2], 9508, 10022},
@@ -397,7 +405,7 @@ static PathBlyRec NE_PathBlyRecInfo[kMaxPaths] = {
     {"NEP6.BLY", &NE_PathData[6], &NE_CollisionInfo[6], 7966, 8480},
     {"NEP7.BLY", &NE_PathData[7], &NE_CollisionInfo[7], 7966, 8480}};
 
-static PathBlyRec PV_PathBlyRecInfo[kMaxPaths] = {
+static PathBlyRec PV_PathBlyRecInfo[] = {
     kNullPathBlyRec,
     {"PVP1.BLY", &PV_PathData[1], &PV_CollisionInfo[1], 10536, 11050},
     {"PVP2.BLY", &PV_PathData[2], &PV_CollisionInfo[2], 10536, 11050},
@@ -415,7 +423,7 @@ static PathBlyRec PV_PathBlyRecInfo[kMaxPaths] = {
     {"PVP14.BLY", &PV_PathData[14], &PV_CollisionInfo[14], 12078, 12592},
     {"PVP15.BLY", &PV_PathData[15], &PV_CollisionInfo[15], 13106, 13620}};
 
-static PathBlyRec SV_PathBlyRecInfo[kMaxPaths] = {
+static PathBlyRec SV_PathBlyRecInfo[] = {
     kNullPathBlyRec,
     {"SVP1.BLY", &SV_PathData[1], &SV_CollisionInfo[1], 14134, 14648},
     {"SVP2.BLY", &SV_PathData[2], &SV_CollisionInfo[2], 14134, 14648},
@@ -432,7 +440,7 @@ static PathBlyRec SV_PathBlyRecInfo[kMaxPaths] = {
     {"SVP13.BLY", &SV_PathData[13], &SV_CollisionInfo[13], 14134, 14648},
     {"SVP14.BLY", &SV_PathData[14], &SV_CollisionInfo[14], 14134, 14648}};
 
-static PathBlyRec BW_PathBlyRecInfo[kMaxPaths] = {
+static PathBlyRec BW_PathBlyRecInfo[] = {
     kNullPathBlyRec,
     {"BWP1.BLY", &BW_PathData[1], &BW_CollisionInfo[1], 30068, 30582},
     {"BWP2.BLY", &BW_PathData[2], &BW_CollisionInfo[2], 31610, 32124},
@@ -449,7 +457,7 @@ static PathBlyRec BW_PathBlyRecInfo[kMaxPaths] = {
     {"BWP13.BLY", &BW_PathData[13], &BW_CollisionInfo[13], 35722, 36236},
     {"BWP14.BLY", &BW_PathData[14], &BW_CollisionInfo[14], 30068, 30582}};
 
-static PathBlyRec BR_PathBlyRecInfo[kMaxPaths] = {
+static PathBlyRec BR_PathBlyRecInfo[] = {
     kNullPathBlyRec,
     {"BRP1.BLY", &BR_PathData[1], &BR_CollisionInfo[1], 36750, 37264},
     {"BRP2.BLY", &BR_PathData[2], &BR_CollisionInfo[2], 38292, 38806},
@@ -481,11 +489,11 @@ static PathBlyRec BR_PathBlyRecInfo[kMaxPaths] = {
     {"BRP28.BLY", &BR_PathData[28], &BR_CollisionInfo[28], 47544, 48058},
     {"BRP29.BLY", &BR_PathData[29], &BR_CollisionInfo[29], 49600, 50114}};
 
-static PathBlyRec BM_PathBlyRecInfo[kMaxPaths] = {
+static PathBlyRec BM_PathBlyRecInfo[] = {
     kNullPathBlyRec,
     {"BMP1.BLY", &BM_PathData[1], &BM_CollisionInfo[1], 52684, 53198}};
 
-static PathBlyRec FD_PathBlyRecInfo[kMaxPaths] = {
+static PathBlyRec FD_PathBlyRecInfo[] = {
     kNullPathBlyRec,
     {"FDP1.BLY", &FD_PathData[1], &FD_CollisionInfo[1], 17732, 18246},
     {"FDP2.BLY", &FD_PathData[2], &FD_CollisionInfo[2], 17732, 18246},
@@ -502,7 +510,7 @@ static PathBlyRec FD_PathBlyRecInfo[kMaxPaths] = {
     {"FDP13.BLY", &FD_PathData[13], &FD_CollisionInfo[13], 23386, 23900},
     {"FDP14.BLY", &FD_PathData[14], &FD_CollisionInfo[14], 17732, 18246}};
 
-static PathBlyRec BA_PathBlyRecInfo[kMaxPaths] = {
+static PathBlyRec BA_PathBlyRecInfo[] = {
     kNullPathBlyRec,
     {"BAP1.BLY", &BA_PathData[1], &BA_CollisionInfo[1], 24414, 24928},
     {"BAP2.BLY", &BA_PathData[2], &BA_CollisionInfo[2], 24414, 24928},
@@ -521,7 +529,7 @@ static PathBlyRec BA_PathBlyRecInfo[kMaxPaths] = {
     {"BAP15.BLY", &BA_PathData[15], &BA_CollisionInfo[15], 25956, 26470},
     {"BAP16.BLY", &BA_PathData[16], &BA_CollisionInfo[16], 25956, 26470}};
 
-static PathBlyRec TL_PathBlyRecInfo[kMaxPaths] = {
+static PathBlyRec TL_PathBlyRecInfo[] = {
     kNullPathBlyRec,
     {"TLP1.BLY", &TL_PathData[1], &TL_CollisionInfo[1], 209, 0},
     {
@@ -533,7 +541,7 @@ static PathBlyRec TL_PathBlyRecInfo[kMaxPaths] = {
     },
 };
 
-static PathBlyRec CR_PathBlyRecInfo[kMaxPaths] = {
+static PathBlyRec CR_PathBlyRecInfo[] = {
     kNullPathBlyRec,
     {"CRP1.BLY", &CR_PathData[1], &CR_CollisionInfo[1], 256, 0},
     {
@@ -2212,18 +2220,60 @@ const static PerLvlData gDemoData_off_5617F0[23] = {
 
 static PathRootContainer sPathData_559660 = pathData;
 
+// SATURN (501.ae.1): the length of each level's three path tables, in
+// LevelIds order (the PathRoot rows of pathData above: the Ender levels share
+// their base level's tables, as sCollisionRoots below says too).
+#define TETHYS_PATHS_OF(L)                                                              \
+    (static_cast<u8>(ALIVE_COUNTOF(L##_PathBlyRecInfo)))
+#define TETHYS_PATHS_SAME(L)                                                            \
+    static_assert(ALIVE_COUNTOF(L##_PathData) == ALIVE_COUNTOF(L##_PathBlyRecInfo)        \
+                      && ALIVE_COUNTOF(L##_CollisionInfo) == ALIVE_COUNTOF(L##_PathBlyRecInfo) \
+                      && ALIVE_COUNTOF(L##_PathBlyRecInfo) <= kMaxPaths,                    \
+                  "SATURN 501.ae.1: the three path tables of " #L " must have one length, at most kMaxPaths")
+TETHYS_PATHS_SAME(ST);
+TETHYS_PATHS_SAME(MI);
+TETHYS_PATHS_SAME(NE);
+TETHYS_PATHS_SAME(PV);
+TETHYS_PATHS_SAME(SV);
+TETHYS_PATHS_SAME(FD);
+TETHYS_PATHS_SAME(BA);
+TETHYS_PATHS_SAME(BW);
+TETHYS_PATHS_SAME(BR);
+TETHYS_PATHS_SAME(BM);
+TETHYS_PATHS_SAME(TL);
+TETHYS_PATHS_SAME(CR);
+static const u8 kTethysPathsWritten[] = {
+    TETHYS_PATHS_OF(ST), TETHYS_PATHS_OF(MI), TETHYS_PATHS_OF(NE), TETHYS_PATHS_OF(PV),
+    TETHYS_PATHS_OF(SV), TETHYS_PATHS_OF(FD), TETHYS_PATHS_OF(BA), TETHYS_PATHS_OF(SV),
+    TETHYS_PATHS_OF(BW), TETHYS_PATHS_OF(BR), TETHYS_PATHS_OF(BM), TETHYS_PATHS_OF(PV),
+    TETHYS_PATHS_OF(FD), TETHYS_PATHS_OF(BA), TETHYS_PATHS_OF(BW), TETHYS_PATHS_OF(TL),
+    TETHYS_PATHS_OF(CR)};
+static_assert(ALIVE_COUNTOF(kTethysPathsWritten) == 17, "one path count per LevelIds value");
+#undef TETHYS_PATHS_SAME
+#undef TETHYS_PATHS_OF
+
+u32 Path_Tethys_PathsWritten(LevelIds lvlId)
+{
+    const u32 lvl = static_cast<u32>(lvlId);
+    return lvl < ALIVE_COUNTOF(kTethysPathsWritten) ? kTethysPathsWritten[lvl] : 0u;
+}
+
 const PathBlyRec* CC Path_Get_Bly_Record_460F30(LevelIds lvlId, u16 pathId)
 {
-#ifdef TETHYS_SATURN
-    // SATURN: the one runtime index into a [kMaxPaths] array, and the bound is
-    // 32 now. Past it the read would return the next level's record, which
-    // looks plausible: a named death screen instead (the !rec test below can
-    // never fire, the address of an element is never null).
+    // SATURN: a path number past kMaxPaths is a corrupt number (no level has
+    // that many): a named death screen, as before 501.ae.1. Past its level's
+    // table, but under the bound, it is a path the level does not have, which
+    // the [kMaxPaths] tables answered with their zeroed tail: the same null
+    // record (501.ae.1, the comment at kMaxPaths). The !rec test below can
+    // never fire, the address of an element is never null.
     if (pathId >= kMaxPaths)
     {
         ALIVE_FATAL("path index over kMaxPaths");
     }
-#endif
+    if (pathId >= Path_Tethys_PathsWritten(lvlId))
+    {
+        return &kNullPathBlyRec;
+    }
     const PathBlyRec* rec = &sPathData_559660.paths[static_cast<s32>(lvlId)].field_0_pBlyArrayPtr[pathId];
     if (!rec)
     {

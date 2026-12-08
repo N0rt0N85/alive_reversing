@@ -174,6 +174,10 @@ struct SeqHandleTable final
 
 EXPORT const PathBlyRec* CC Path_Get_Bly_Record_460F30(LevelIds lvlId, u16 pathId);
 
+// SATURN (501.ae.1): the length of the level's three path tables (PathData.cpp,
+// the comment at kMaxPaths): a path number at or past it has no entry.
+u32 Path_Tethys_PathsWritten(LevelIds lvlId);
+
 // note: has to be writable
 EXPORT FmvInfo* CC Path_Get_FMV_Record_460F70(LevelIds lvlId, u16 fmvId);
 
