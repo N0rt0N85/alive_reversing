@@ -1973,6 +1973,20 @@ constexpr TethysAeRows<TethysAeAnimRow, kTethysAeAnimCount> TethysAeFoldAnims()
             i++;
         }
     }
+    // SATURN (499.ae.1): THE ROWS ARE SORTED BY ID, for AnimRec's binary search
+    // (below). Ids are unique (static_assert below), so first match in the
+    // original order and the one match in id order are the same row.
+    for (u32 a = 1; a < kTethysAeAnimCount; a++)
+    {
+        const TethysAeAnimRow row = out.mRows[a];
+        u32 b = a;
+        while (b > 0 && static_cast<s32>(out.mRows[b - 1].mId) > static_cast<s32>(row.mId))
+        {
+            out.mRows[b] = out.mRows[b - 1];
+            b--;
+        }
+        out.mRows[b] = row;
+    }
     return out;
 }
 
@@ -2064,6 +2078,21 @@ static_assert(TethysAeAnimIdsUnique(), "SATURN L4: an AnimId appears twice in kA
 static_assert(TethysAeBgAnimIdsUnique(), "SATURN L4: a background id appears twice in kBgAnimRecords, the AE fold would answer differently");
 
 constexpr auto kTethysAeAnims = TethysAeFoldAnims();
+
+// 499.ae.1: AnimRec's binary search holds only on rows in strictly rising id order.
+constexpr bool TethysAeAnimsSorted()
+{
+    for (u32 i = 1; i < kTethysAeAnimCount; i++)
+    {
+        if (static_cast<s32>(kTethysAeAnims.mRows[i - 1].mId) >= static_cast<s32>(kTethysAeAnims.mRows[i].mId))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+static_assert(TethysAeAnimsSorted(), "SATURN 499.ae.1: the folded Exoddus animation rows must be in rising id order");
+
 constexpr auto kTethysAeBgAnims = TethysAeFoldBgAnims();
 constexpr auto kTethysAeBgDropped = TethysAeFoldBgDropped();
 constexpr TethysAeAnimIdBits kTethysAeAnimIdKnown = TethysAeFoldKnownIds();
@@ -2498,15 +2527,36 @@ const BgAnimRecord BgAnimRec(s32 toFind)
     return BgAnimRec(true, toFind);
 }
 
+// SATURN (499.ae.1): A BINARY SEARCH INSTEAD OF A WALK. 320 calls in 78 files of
+// AliveLibAE ask this function for a record, the particles' constructors among
+// them (Particle.cpp, Blood.cpp, Spark.cpp, Gibs.cpp, ParticleBurst.cpp), and the
+// walk read the rows from the first until the id: 668 rows of 24 B (16,032 B,
+// four times the SH-2's cache), half of them on average, for each call. The rows
+// are sorted by id at compile time (TethysAeFoldAnims) and the ids are unique, so
+// the search finds the same row the walk found, in at most 10 probes. Its cost
+// per call before and after: not measured.
 static const AnimRecord AnimRec(bool /*isAe*/, AnimId toFind)
 {
-    for (const TethysAeAnimRow& anim : kTethysAeAnims.mRows)
+    const s32 key = static_cast<s32>(toFind);
+    u32 lo = 0;
+    u32 hi = kTethysAeAnimCount;
+    while (lo < hi)
     {
-        if (anim.mId == toFind)
+        const u32 mid = (lo + hi) >> 1;
+        if (static_cast<s32>(kTethysAeAnims.mRows[mid].mId) < key)
         {
-            const AnimDetails& data = anim.mData;
-            return AnimRecord{ anim.mId, data.mBanName, data.mFrameTableOffset, data.mMaxW, data.mMaxH, data.mResourceId, data.mPalOverride };
+            lo = mid + 1;
         }
+        else
+        {
+            hi = mid;
+        }
+    }
+    if (lo < kTethysAeAnimCount && kTethysAeAnims.mRows[lo].mId == toFind)
+    {
+        const TethysAeAnimRow& anim = kTethysAeAnims.mRows[lo];
+        const AnimDetails& data = anim.mData;
+        return AnimRecord{ anim.mId, data.mBanName, data.mFrameTableOffset, data.mMaxW, data.mMaxH, data.mResourceId, data.mPalOverride };
     }
     const u32 id = static_cast<u32>(toFind);
     if (id < kTethysAeAnimIdCount && ((kTethysAeAnimIdKnown.mBits[id >> 3] >> (id & 7u)) & 1u))

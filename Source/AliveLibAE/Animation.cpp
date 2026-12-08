@@ -70,6 +70,7 @@ extern "C" int Tethys_TexSlotLive(s16 x, s16 y);
 extern "C" void Tethys_TexSlotEvictable(s16 x, s16 y);
 extern "C" u32 Tethys_gUploadDrawn;
 extern "C" u32 Tethys_gTexRoom;
+extern "C" unsigned char Tethys_gUpHalfHint; // 499.ae.1: src/renderer_saturn.cxx, read by Upload
 // The renderer's room count at the last refused draw-time upload, and the
 // refusals, cumulative (read in a dump).
 static u32 sTethysUpFailRoom = 0;
@@ -593,6 +594,30 @@ void Animation::UploadTexture(const FrameHeader* pFrameHeader, const PSX_RECT& v
             memmove(pOut + static_cast<u32>(row) * toRow, pPixels + static_cast<u32>(row) * fromRow, toRow);
         }
         pPixels = pOut;
+    }
+    // SATURN (499.ae.1), AO 495.ao.1's twin (AliveLibAO/Animation.cpp,
+    // UploadTexture): TELL THE RENDERER WHERE THIS CEL WILL BE DRAWN. A cel of
+    // the far plane (sprite scale 0.5) is drawn from a texture halved in each
+    // direction; the renderer writes it halved straight away when its last draw
+    // went through the decimation gate too (src/renderer_saturn.cxx, Upload). The
+    // scale is the OWNER's, read now: an object that changes plane writes
+    // field_CC_sprite_scale in its VUpdate, before this decode, while
+    // field_14_scale is only refreshed by its next VRender. For an animation
+    // that is not its owner's field_20_animation, field_14_scale is the only
+    // scale there is. Set here, right before the one Upload of this function,
+    // and cleared by that Upload, so no early return above can leave it set.
+    {
+        FP tethysScale = field_14_scale;
+        BaseGameObject* const pOwner = field_94_pGameObj;
+        if (pOwner && pOwner->field_6_flags.Get(BaseGameObject::eIsBaseAnimatedWithPhysicsObj_Bit5))
+        {
+            BaseAnimatedWithPhysicsGameObject* const pPhys = static_cast<BaseAnimatedWithPhysicsGameObject*>(pOwner);
+            if (this == &pPhys->field_20_animation)
+            {
+                tethysScale = pPhys->field_CC_sprite_scale;
+            }
+        }
+        Tethys_gUpHalfHint = (tethysScale == FP_FromDouble(0.5)) ? 1 : 0;
     }
     renderer.Upload(AnimFlagsToBitDepth(field_4_flags), vram_rect, pPixels);
 }

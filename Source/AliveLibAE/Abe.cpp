@@ -68,9 +68,17 @@ static u8** Tethys_AbeBankTake(u32 which);
 
 using TAbeMotionFunction = decltype(&Abe::Motion_0_Idle_44EEB0);
 
+// SATURN (499.ae.1): the names only serve DDCheat's DEVELOPER_MODE readout, which
+// the Saturn build compiles out. The table itself was always dropped at link
+// (--gc-sections), but its 130 strings stayed: a merged string section
+// (.rodata.str1.4) is linked whole. None of them was pointed at anywhere in
+// the 498.ae.1 image. Taken back in 499.ae.1: the core's .rodata.str1.4 went
+// from 25,428 to 21,448 B (3,980 B of HWRAM, the strings with their alignment).
+#if !defined(TETHYS_SATURN) || DEVELOPER_MODE
 #define MAKE_STRINGS(VAR) #VAR,
 const char_type* const sAbeMotionNames[] = {
     ABE_MOTIONS_ENUM(MAKE_STRINGS)};
+#endif
 
 const TAbeMotionFunction sAbeMotionMachineTable_554910[] = {
     &Abe::Motion_0_Idle_44EEB0,
