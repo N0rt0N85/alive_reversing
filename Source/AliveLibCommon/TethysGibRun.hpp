@@ -29,7 +29,12 @@
 // One difference on screen, asked of Romain and agreed (2026-12-09, "ok pour
 // tout"): a burst never halves its shared texture (sBurstNoDecimate), so a far
 // part is drawn from the full texture scaled down, where the one-call-per-part
-// path halved it at 0.75 or less.
+// path halved it at 0.75 or less. 507.ao.2 / 507.ae.2: a part alone of its
+// group in its layer (its partners off screen or in the other layer) was still
+// drawn by that path, halved, so a far part shrank to half size the frame its
+// partner left; it is marked now (Tethys_GibLone) and drawn unhalved too
+// (Romain, 2026-12-09, "ok pour dessiner aussi les morceaux seuls à leur
+// taille"). The head, the object's own animation, keeps the halving.
 //
 // Tethys_gGibShare = 0 in a state taken before the explosion gives the old
 // path exactly: no part stops animating, nothing is listed.
@@ -117,7 +122,8 @@ struct Tethys_GibBorrow final
 // called right after a sharing part's VRender queued its poly at the head of
 // its layer's list: the first of its group in that layer leads, a later one
 // leaves the table again and is listed on the lead (bit k = the part k places
-// after it). Finish writes the leads.
+// after it). Finish writes the leads, and marks a lead that listed nothing as
+// a part alone.
 struct Tethys_GibRuns final
 {
     s8 mLead[4] = {-1, -1, -1, -1};
@@ -165,6 +171,10 @@ struct Tethys_GibRuns final
             if (mMask[g] != 0)
             {
                 Tethys_GibLead(&pParts[mLead[g]].field_18_anim.field_2C_ot_data[buf], mMask[g], sizeof(TPart));
+            }
+            else
+            {
+                Tethys_GibLone(&pParts[mLead[g]].field_18_anim.field_2C_ot_data[buf]);
             }
         }
     }

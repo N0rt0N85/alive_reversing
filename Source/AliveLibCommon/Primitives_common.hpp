@@ -312,6 +312,20 @@ inline void Tethys_GibLead(Poly_FT4* pLead, u32 itemMask, u32 strideBytes)
     pLead->mVerts[1].mUv.tpage_clut_pad = static_cast<u16>(((strideBytes >> 2) << 8) | (itemMask & 0xFEu));
     pLead->mVerts[2].mUv.tpage_clut_pad = kTethysGibMagic;
 }
+
+// SATURN 507.ao.2 / 507.ae.2: A GIB PART ALONE OF ITS GROUP IN ITS LAYER (its
+// partners off screen or in the other layer) is no run, but it is drawn as a
+// run's parts are: from its whole texture at its own size, never halved
+// (Romain, 2026-12-09, "ok pour dessiner aussi les morceaux seuls à leur
+// taille"). It points at itself and its second pad word carries
+// kTethysGibLoneMagic; nothing else changes on it (src/renderer_saturn.cxx,
+// Draw(Poly_FT4&)).
+static constexpr u16 kTethysGibLoneMagic = 0x474Cu; // 'GL'
+inline void Tethys_GibLone(Poly_FT4* pPart)
+{
+    pPart->mBase.header.hackPtr = pPart;
+    pPart->mVerts[2].mUv.tpage_clut_pad = kTethysGibLoneMagic;
+}
 #endif
 
 struct Prim_Sprt_16 final
