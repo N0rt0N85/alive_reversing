@@ -7,6 +7,12 @@
 #include "stdlib.hpp"
 #include "ScreenManager.hpp"
 #include "AnimResources.hpp"
+#ifdef TETHYS_SATURN
+#include "PsxDisplay.hpp" // SATURN 505.ae.2: the buffer index of the gib runs
+// SATURN 505.ae.2: the parts of a gib draw from their owner's texture, one
+// renderer call per run (the Oddysee Gibs.cpp includes the same header).
+#include "../AliveLibCommon/TethysGibRun.hpp"
+#endif
 
 const TintEntry kGibTints_55C744[] = {
     {LevelIds_s8::eMines_1, 87u, 103u, 67u},
@@ -273,6 +279,9 @@ EXPORT Gibs* Gibs::ctor_40FB40(GibType gibType, FP xpos, FP ypos, FP xOff, FP yO
         pPart++;
     }
 
+#ifdef TETHYS_SATURN
+    Tethys_GibShareInit(field_104_parts, field_5D4_parts_used_count); // 505.ae.2, TethysGibRun.hpp
+#endif
     return this;
 }
 
@@ -371,6 +380,13 @@ EXPORT void Gibs::vRender_4103A0(PrimHeader** ppOt)
     const FP camXPos = pCamPos->field_0_x;
     const FP camYPos = pCamPos->field_4_y;
 
+#ifdef TETHYS_SATURN
+    // SATURN 505.ae.2: the parts that share draw through their owner's texture
+    // and in runs (AliveLibCommon/TethysGibRun.hpp).
+    const bool bTethysShare = Tethys_GibSharing(field_104_parts, field_5D4_parts_used_count);
+    Tethys_GibRuns tethysRuns;
+    const s32 tethysBuf = gPsxDisplay_5C1130.field_C_buffer_index;
+#endif
     for (s32 i = 0; i < field_5D4_parts_used_count; i++)
     {
         // Part is within camera X?
@@ -400,7 +416,29 @@ EXPORT void Gibs::vRender_4103A0(PrimHeader** ppOt)
                     const s32 xpos = FP_GetExponent(field_104_parts[i].field_0_x - camXPos);
                     const s32 ypos = FP_GetExponent(field_104_parts[i].field_4_y - camYPos);
 
+#ifdef TETHYS_SATURN
+                    if (bTethysShare)
+                    {
+                        Animation& anim = field_104_parts[i].field_18_anim;
+                        Animation& owner = field_104_parts[Tethys_GibOwner(i)].field_18_anim;
+                        if (&anim != &owner)
+                        {
+                            Tethys_GibBorrow<Animation> borrow(anim, owner);
+                            anim.vRender_40B820(xpos, ypos, ppOt, 0, 0);
+                            borrow.Give(owner);
+                        }
+                        else
+                        {
+                            anim.vRender_40B820(xpos, ypos, ppOt, 0, 0);
+                        }
+                        tethysRuns.Add(OtLayer(ppOt, anim.field_C_render_layer), static_cast<s16>(anim.field_C_render_layer), i,
+                                       &anim.field_2C_ot_data[tethysBuf]);
+                    }
+                    else
+#endif
+                    {
                     field_104_parts[i].field_18_anim.vRender_40B820(xpos, ypos, ppOt, 0, 0);
+                    }
 
                     PSX_RECT frameRect = {};
                     field_104_parts[i].field_18_anim.Get_Frame_Rect_409E10(&frameRect);
@@ -414,4 +452,10 @@ EXPORT void Gibs::vRender_4103A0(PrimHeader** ppOt)
             }
         }
     }
+#ifdef TETHYS_SATURN
+    if (bTethysShare)
+    {
+        tethysRuns.Finish(field_104_parts, tethysBuf);
+    }
+#endif
 }

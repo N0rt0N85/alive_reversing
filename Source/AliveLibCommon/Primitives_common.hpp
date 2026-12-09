@@ -274,6 +274,44 @@ struct Tethys_PrimBurst final
     u8 mIdx[4];        // item indices in queueing order; the owner sizes the tail
 };
 static constexpr u32 kTethysBurstMagic = 0x50425354u; // 'PBST'
+
+// SATURN 505.ao.1 / 505.ae.2: ONE Poly_FT4 STANDS FOR A WHOLE STRING (Font
+// DrawString, both games). A string's glyphs go into one layer one after the other, so they sit
+// side by side in the ordering table, which prepends: the last glyph is walked
+// first and the first glyph last. Only the LAST glyph is queued now. Its hackPtr
+// points at itself, which no other primitive does (FG1, the animations and the
+// bursts point elsewhere), and its two pad words, which only the 32-bit PC build
+// uses (SetPrimExtraPointerHack), carry kTethysTextMagic and the glyph count.
+// Each glyph before it sits kTethysTextStride bytes lower: both fonts keep one
+// pool of Poly_FT4 pairs, one per buffer, and step by two per glyph. The
+// renderer walks the glyphs in the order the table walked them
+// (src/renderer_saturn.cxx, DrawTextRun).
+static constexpr u16 kTethysTextMagic = 0x5458u; // 'TX'
+static constexpr u32 kTethysTextStride = 2u * sizeof(Poly_FT4);
+inline void Tethys_TextLead(Poly_FT4* pLast, u32 count)
+{
+    pLast->mBase.header.hackPtr = pLast;
+    pLast->mVerts[1].mUv.tpage_clut_pad = static_cast<u16>(count);
+    pLast->mVerts[2].mUv.tpage_clut_pad = kTethysTextMagic;
+}
+
+// SATURN 505.ao.2 / 505.ae.2: ONE Poly_FT4 STANDS FOR A RUN OF GIB PARTS (Gibs,
+// both games, AliveLibCommon/TethysGibRun.hpp). The parts of one group drawn
+// in one layer share their owner's texture; only the first of them stays in
+// the table. Its hackPtr points at itself, like a string's (the two magics
+// tell them apart), and its pad words carry kTethysGibMagic and, in the other,
+// the parts after it in the run (bit k: the part k places further on, bits 1
+// to 7) with the distance from one part's Poly_FT4 to the next, sizeof(GibPart)
+// in words, in the high byte. The renderer draws them as one burst, last part
+// first and the lead last, as the table would have (src/renderer_saturn.cxx,
+// DrawGibRun).
+static constexpr u16 kTethysGibMagic = 0x4742u; // 'GB'
+inline void Tethys_GibLead(Poly_FT4* pLead, u32 itemMask, u32 strideBytes)
+{
+    pLead->mBase.header.hackPtr = pLead;
+    pLead->mVerts[1].mUv.tpage_clut_pad = static_cast<u16>(((strideBytes >> 2) << 8) | (itemMask & 0xFEu));
+    pLead->mVerts[2].mUv.tpage_clut_pad = kTethysGibMagic;
+}
 #endif
 
 struct Prim_Sprt_16 final

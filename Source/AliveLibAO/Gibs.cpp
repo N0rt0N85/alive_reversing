@@ -8,8 +8,17 @@
 #include "stdlib.hpp"
 #include "CameraSwapper.hpp"
 #include "ScreenManager.hpp"
+#ifdef TETHYS_SATURN
+#include "PsxDisplay.hpp" // SATURN 505.ao.2: the buffer index of the gib runs
+#endif
 
 namespace AO {
+
+#ifdef TETHYS_SATURN
+// SATURN 505.ao.2: the parts of a gib draw from their owner's texture, one
+// renderer call per run (the Exoddus Gibs.cpp includes the same header).
+#include "../AliveLibCommon/TethysGibRun.hpp"
+#endif
 
 const Gib_Data kGibData_4C30B0[6] = {
     {AnimId::Abe_Head_Gib, AnimId::Abe_Arm_Gib, AnimId::Abe_Body_Gib},
@@ -198,6 +207,9 @@ Gibs* Gibs::ctor_407B20(GibType gibType, FP xpos, FP ypos, FP xOff, FP yOff, FP 
         pPart++;
     }
 
+#ifdef TETHYS_SATURN
+    Tethys_GibShareInit(field_F4_parts, field_5C4_parts_used_count); // 505.ao.2, TethysGibRun.hpp
+#endif
     return this;
 }
 
@@ -289,6 +301,13 @@ void Gibs::VRender_408200(PrimHeader** ppOt)
     const FP up = pCamPos->field_4_y - FP_FromInteger(pScreenManager_4FF7C8->field_16_ypos);
     const FP down = pCamPos->field_4_y + FP_FromInteger(pScreenManager_4FF7C8->field_16_ypos);
 
+#ifdef TETHYS_SATURN
+    // SATURN 505.ao.2: the parts that share draw through their owner's texture
+    // and in runs (AliveLibCommon/TethysGibRun.hpp).
+    const bool bTethysShare = Tethys_GibSharing(field_F4_parts, field_5C4_parts_used_count);
+    Tethys_GibRuns tethysRuns;
+    const s32 tethysBuf = gPsxDisplay_504C78.field_A_buffer_index;
+#endif
     for (s32 i = 0; i < field_5C4_parts_used_count; i++)
     {
         GibPart* pGib = &field_F4_parts[i];
@@ -306,12 +325,34 @@ void Gibs::VRender_408200(PrimHeader** ppOt)
                     pGib->field_18_anim.field_C_layer = Layer::eLayer_FG1_37;
                 }
 
+#ifdef TETHYS_SATURN
+                if (bTethysShare)
+                {
+                    Animation& anim = pGib->field_18_anim;
+                    Animation& owner = field_F4_parts[Tethys_GibOwner(i)].field_18_anim;
+                    if (&anim != &owner)
+                    {
+                        Tethys_GibBorrow<Animation> borrow(anim, owner);
+                        anim.VRender_403AE0(FP_GetExponent(pGib->field_0_x - left), FP_GetExponent(pGib->field_4_y - up), ppOt, 0, 0);
+                        borrow.Give(owner);
+                    }
+                    else
+                    {
+                        anim.VRender_403AE0(FP_GetExponent(pGib->field_0_x - left), FP_GetExponent(pGib->field_4_y - up), ppOt, 0, 0);
+                    }
+                    tethysRuns.Add(OtLayer(ppOt, anim.field_C_layer), static_cast<s16>(anim.field_C_layer), i,
+                                   &anim.field_2C_ot_data[tethysBuf]);
+                }
+                else
+#endif
+                {
                 pGib->field_18_anim.VRender_403AE0(
                     FP_GetExponent(pGib->field_0_x - left),
                     FP_GetExponent(pGib->field_4_y - up),
                     ppOt,
                     0,
                     0);
+                }
 
                 PSX_RECT frameRect = {};
                 pGib->field_18_anim.Get_Frame_Rect_402B50(&frameRect);
@@ -324,6 +365,12 @@ void Gibs::VRender_408200(PrimHeader** ppOt)
             }
         }
     }
+#ifdef TETHYS_SATURN
+    if (bTethysShare)
+    {
+        tethysRuns.Finish(field_F4_parts, tethysBuf);
+    }
+#endif
 }
 
 BaseGameObject* Gibs::VDestructor(s32 flags)

@@ -362,19 +362,18 @@ EXPORT s32 CC Vram_alloc_block_4957B0(PSX_RECT* pRect, s32 depth)
 //   The pictures: 39 game images in a row with the list off and with this
 // setting, the same picture at every one, pixel for pixel. NEVER RUN ON A
 // CONSOLE as of this writing.
-//   Oddysee keeps its 8 entries and its ring: that is what was measured there.
+//   505.ao.2: ONE SETTING FOR BOTH GAMES. Oddysee kept its 8 entries and its
+// ring until then (what was measured there, 495.ao.1); it takes Exoddus's 16
+// and the empty entry first now, 64 B more of .bss, never measured on Oddysee:
+// the list can only serve more requests from the same frees, and a rect it
+// hands out is a free, legal one either way (see above).
 namespace {
-#if defined(TETHYS_GAME_AE)
 const s32 kTethysVramHoles = 16;
-#else
-const s32 kTethysVramHoles = 8;
-#endif
 PSX_RECT sTethysVramHoles[kTethysVramHoles] = {}; // w == 0: empty
 u8 sTethysVramHoleNext = 0;
 
 void Tethys_VramHolePut(const PSX_RECT& r)
 {
-#if defined(TETHYS_GAME_AE)
     // An entry a request emptied is taken before a hole still waiting is lost.
     for (s32 m = 0; m < kTethysVramHoles; m++)
     {
@@ -384,7 +383,6 @@ void Tethys_VramHolePut(const PSX_RECT& r)
             return;
         }
     }
-#endif
     sTethysVramHoles[sTethysVramHoleNext] = r;
     sTethysVramHoleNext = static_cast<u8>((sTethysVramHoleNext + 1) % kTethysVramHoles);
 }

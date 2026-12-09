@@ -322,11 +322,23 @@ s32 Font::DrawString_4337D0(PrimHeader** ppOt, const char_type* text, s32 x, s16
         SetXY3(poly, x1, static_cast<s16>(y + heightScaled));
         SetUV3(poly, static_cast<u8>(texture_u + charWidth), static_cast<u8>(texture_v + charHeight));
 
-        OrderingTable_Add_4F8AA0(OtLayer(ppOt, layer), &poly->mBase.header);
+        // SATURN 505.ae.2: not queued glyph by glyph, see after the loop.
 
         ++characterRenderCount;
         offsetX += widthScaled + spacing;
         poly += 2;
+    }
+
+    // SATURN 505.ae.2 (AO 505.ao.1 twin): ONE ENTRY FOR THE WHOLE STRING. The
+    // glyphs above sit one after the other in one layer, so they were side by
+    // side in the table, the last one walked first: the last glyph stands for
+    // all of them, at the same place, and the renderer draws them in that same
+    // order (src/renderer_saturn.cxx, DrawTextRun; Primitives_common.hpp).
+    if (characterRenderCount > 0)
+    {
+        Poly_FT4* const pLast = poly - 2;
+        Tethys_TextLead(pLast, static_cast<u32>(characterRenderCount));
+        OrderingTable_Add_4F8AA0(OtLayer(ppOt, layer), &pLast->mBase.header);
     }
 
     pScreenManager_5BB5F4->InvalidateRect_40EC90(x, y - 1, offsetX, y + 24, pScreenManager_5BB5F4->field_3A_idx);

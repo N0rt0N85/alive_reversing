@@ -2079,7 +2079,9 @@ void HintFly::VRender_42BAD0(PrimHeader** ppOt)
 
 #ifdef TETHYS_SATURN
     // SATURN 448.ao.4 -- THE SWARM IS ONE SPRITE. A word of hint flies is up to
-    // 175 particles (PERDUES is 164), one Prim_Sprt each. The renderer drew at
+    // 259 particles in French (DISCRETEMENT), 204 in Spanish, 180 in English
+    // (tools/hintflymsg.py on the three AbeWin.exe, 2026-12-09; this comment
+    // said 175 until then), PERDUES is 164, one Prim_Sprt each. The renderer drew at
     // most 96 of them (the cap it gives Blood) in a frame of 128 sprites, and as
     // 4bpp cels it could not add them to the background the way the PSX does
     // (eBlend_1, B + F): on a tester's capture the word lost letters and read
