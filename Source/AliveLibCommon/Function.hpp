@@ -168,6 +168,32 @@ public:
     ~DisableVTableHack();
 };
 
+#if defined(TETHYS_SATURN) && defined(TETHYS_GAME_AE)
+// SATURN (503.ae.1): EXODDUS' BRAIN TABLES KEEP NO NAME. fnName is read only
+// by LOG_INFO (Slog.cpp, the "Old brain =" line), which compiles to nothing on
+// Saturn (logger.hpp), and by lines left commented out upstream; the tables
+// themselves stay, SetBrain/BrainIs and the save code read mOurFn and
+// mOriginal. The constructor takes the name and drops it, so the tables keep
+// their upstream text, the literals are never emitted and each row loses its
+// pointer. Measured on the objects (503.ae.1 against relive 5f1bbbf1b): 1,742 B
+// of names (Slig 783, FlyingSlig 399, Paramite 206, Glukkon 120, CrawlingSlig
+// 120, Scrab 114) and 82 rows x 4 B; Slog's and Fleech's tables were already
+// dropped by the compiler. The names of the four zone classes were resident
+// (merged strings stay out of the zone, tools/ae/ae_zone.py), so the HWRAM image
+// gives back 1,958 B, and the zone its tables' 112 B.
+// A line that still reads fnName fails to compile instead of reading nothing.
+template <class T>
+struct BrainFunctionData final
+{
+    constexpr BrainFunctionData(T ourFn = nullptr, u32 original = 0, const char_type* /*fnName*/ = nullptr)
+        : mOurFn(ourFn), mOriginal(original)
+    {
+    }
+
+    T mOurFn;
+    u32 mOriginal;
+};
+#else
 template <class T>
 struct BrainFunctionData final
 {
@@ -175,6 +201,7 @@ struct BrainFunctionData final
     u32 mOriginal;
     const char_type* fnName;
 };
+#endif
 
 #if _WIN32 || !_WIN64
 template <class BrainFunctionType, class BrainTable>

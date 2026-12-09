@@ -2012,7 +2012,14 @@ PathRootContainer pathData = {
      {TL_PathBlyRecInfo, TL_FmvInfo, TL_SoundBlockInfo, "TLSEQ.BSQ", 16, 1, "TL", 2, 1, 213, "\\TL.LVL;1", 209, "\\TL.OVL;1", 214, "\\TL.MOV;1", "TL.IDX", "TLPATH.BND"},
      {CR_PathBlyRecInfo, CR_FmvInfo, CR_SoundBlockInfo, "STSEQ.BSQ", 16, 0, "CR", 2, 0, 215, "\\CR.LVL;1", 0, "\\ST.OVL;1", 216, "\\CR.MOV;1", "CR.IDX", "CRPATH.BND"}}};
 
-SeqHandleTable sSeqData = {
+// SATURN (503.ae.1): THE TABLE IS INITIALISED IN PLACE. Upstream wrote it as
+// sSeqData and then defined sSeqData_558D50 = sSeqData; nothing else reads
+// sSeqData, and copying a non-const table is not a constant expression, so the
+// image held it twice: 2,320 B of .data and 2,320 B of .bss filled by a copy
+// at start-up. The game reads and writes sSeqData_558D50 only (Map.cpp,
+// MusicController.cpp, Paramite.cpp, Sound/Midi.cpp through SND_Load_Seqs):
+// it now starts with the same values, without the copy.
+SeqHandleTable sSeqData_558D50 = {
     {{"OPTAMB.SEQ", 0, 0u, 60u, -1, nullptr},
      {"MINESAMB.SEQ", 0, 0u, 60u, -1, nullptr},
      {"PARAMB.SEQ", 0, 0u, 60u, -1, nullptr},
@@ -2158,8 +2165,6 @@ SeqHandleTable sSeqData = {
      {"MI_10_1.SEQ", 0, 0u, 100u, -1, nullptr},
      {"MI_10_1.SEQ", 0, 0u, 100u, -1, nullptr},
      {nullptr, 0, 0u, 0u, 0, nullptr}}};
-
-SeqHandleTable sSeqData_558D50 = sSeqData;
 
 const static PerLvlData gMovieMenuInfos_561540[28] = {
     {"GT Logo", LevelIds::eMenu_0, 65535, 65535, 3u, 65535, 65535},

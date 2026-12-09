@@ -1885,7 +1885,8 @@ constexpr CombinedAnimRecord kAnimRecords[] = {
 // AE build reads only Exoddus', so the tables below are folded at compile time
 // out of the combined ones: the combined tables are only ever read by the
 // compiler and do not reach the image (about 43 KB of HWRAM .rodata linked
-// whole, against about 16.7 KB folded).
+// whole, against about 16.7 KB folded). 503.ae.1: the folded animation rows
+// are packed too (TethysAeAnimPack, below): AnimResources.o 19,155 -> 10,467 B.
 //
 // Every lookup answers exactly as the combined tables did, for every id:
 //   * a row with an AE column returns it (first match, original order);
@@ -2093,6 +2094,165 @@ constexpr bool TethysAeAnimsSorted()
 }
 static_assert(TethysAeAnimsSorted(), "SATURN 499.ae.1: the folded Exoddus animation rows must be in rising id order");
 
+// SATURN (503.ae.1): THE FOLDED ROWS ARE PACKED, the image holds the three
+// tables below and no longer kTethysAeAnims, which only the compiler reads.
+// A folded row took 24 B (id 4, file name pointer 4, offset 4, width 2,
+// height 2, resource id 4, palette 4); the same facts fit in 10: the id in
+// a table of its own, which the binary search reads alone, and 8 B of data,
+// where the file name becomes an index into the table of the distinct names
+// and shares one word with the frame table offset and the palette. Nothing
+// is rounded: TethysAeAnimPackExact() unpacks every row at compile time and
+// compares it field by field with the row it came from, the name by its
+// characters, so a value that does not fit (an offset of 2 MB, a width of
+// 256) stops the build instead of reaching the game. Callers only read the
+// name's characters (ResourceManager::LoadResourceFile_49C170), so the first
+// literal of each name serves all its rows.
+constexpr bool TethysAeSameName(const char_type* a, const char_type* b)
+{
+    if (a == nullptr || b == nullptr)
+    {
+        return a == nullptr && b == nullptr;
+    }
+    u32 i = 0;
+    while (a[i] != '\0' && a[i] == b[i])
+    {
+        i++;
+    }
+    return a[i] == b[i];
+}
+
+// Index 0 is the null name, the one of AnimId::None's row.
+constexpr u32 TethysAeAnimNameCount()
+{
+    const char_type* seen[kTethysAeAnimCount + 1] = {};
+    u32 count = 1;
+    for (const TethysAeAnimRow& row : kTethysAeAnims.mRows)
+    {
+        if (row.mData.mBanName == nullptr)
+        {
+            continue;
+        }
+        bool known = false;
+        for (u32 i = 1; i < count && !known; i++)
+        {
+            known = TethysAeSameName(seen[i], row.mData.mBanName);
+        }
+        if (!known)
+        {
+            seen[count++] = row.mData.mBanName;
+        }
+    }
+    return count;
+}
+
+constexpr u32 kTethysAeAnimNameCount = TethysAeAnimNameCount();
+static_assert(kTethysAeAnimNameCount <= 256u, "SATURN 503.ae.1: the packed animation rows hold the file name index in 8 bits");
+
+constexpr TethysAeRows<const char_type*, kTethysAeAnimNameCount> TethysAeFoldAnimNames()
+{
+    TethysAeRows<const char_type*, kTethysAeAnimNameCount> out = {};
+    u32 count = 1;
+    for (const TethysAeAnimRow& row : kTethysAeAnims.mRows)
+    {
+        if (row.mData.mBanName == nullptr)
+        {
+            continue;
+        }
+        bool known = false;
+        for (u32 i = 1; i < count && !known; i++)
+        {
+            known = TethysAeSameName(out.mRows[i], row.mData.mBanName);
+        }
+        if (!known)
+        {
+            out.mRows[count++] = row.mData.mBanName;
+        }
+    }
+    return out;
+}
+
+constexpr auto kTethysAeAnimNames = TethysAeFoldAnimNames();
+
+// mPacked: bits 0-20 frame table offset, 21-28 file name index, 29-31 palette.
+struct TethysAeAnimData final
+{
+    u32 mPacked;
+    u16 mResourceId;
+    u8 mMaxW;
+    u8 mMaxH;
+};
+
+constexpr u32 kTethysAeAnimOffsetBits = 21u;
+constexpr u32 kTethysAeAnimOffsetMask = (1u << kTethysAeAnimOffsetBits) - 1u;
+constexpr u32 kTethysAeAnimNameShift = kTethysAeAnimOffsetBits;
+constexpr u32 kTethysAeAnimPalShift = kTethysAeAnimNameShift + 8u;
+
+struct TethysAeAnimPack final
+{
+    u16 mIds[kTethysAeAnimCount];
+    TethysAeAnimData mRows[kTethysAeAnimCount];
+};
+
+constexpr TethysAeAnimPack TethysAeFoldAnimPack()
+{
+    TethysAeAnimPack out = {};
+    for (u32 r = 0; r < kTethysAeAnimCount; r++)
+    {
+        const TethysAeAnimRow& row = kTethysAeAnims.mRows[r];
+        u32 name = 0;
+        for (u32 i = 1; i < kTethysAeAnimNameCount && name == 0; i++)
+        {
+            name = TethysAeSameName(kTethysAeAnimNames.mRows[i], row.mData.mBanName) ? i : 0u;
+        }
+        out.mIds[r] = static_cast<u16>(row.mId);
+        out.mRows[r].mPacked = (static_cast<u32>(row.mData.mFrameTableOffset) & kTethysAeAnimOffsetMask) |
+                               (name << kTethysAeAnimNameShift) |
+                               (static_cast<u32>(row.mData.mPalOverride) << kTethysAeAnimPalShift);
+        out.mRows[r].mResourceId = static_cast<u16>(row.mData.mResourceId);
+        out.mRows[r].mMaxW = static_cast<u8>(row.mData.mMaxW);
+        out.mRows[r].mMaxH = static_cast<u8>(row.mData.mMaxH);
+    }
+    return out;
+}
+
+constexpr TethysAeAnimPack kTethysAeAnimPack = TethysAeFoldAnimPack();
+
+constexpr const char_type* TethysAeAnimName(const TethysAeAnimData& d)
+{
+    return kTethysAeAnimNames.mRows[(d.mPacked >> kTethysAeAnimNameShift) & 0xFFu];
+}
+
+constexpr s32 TethysAeAnimOffset(const TethysAeAnimData& d)
+{
+    return static_cast<s32>(d.mPacked & kTethysAeAnimOffsetMask);
+}
+
+constexpr PalId TethysAeAnimPal(const TethysAeAnimData& d)
+{
+    return static_cast<PalId>(d.mPacked >> kTethysAeAnimPalShift);
+}
+
+constexpr bool TethysAeAnimPackExact()
+{
+    for (u32 r = 0; r < kTethysAeAnimCount; r++)
+    {
+        const TethysAeAnimRow& row = kTethysAeAnims.mRows[r];
+        const TethysAeAnimData& d = kTethysAeAnimPack.mRows[r];
+        if (static_cast<s32>(kTethysAeAnimPack.mIds[r]) != static_cast<s32>(row.mId) ||
+            !TethysAeSameName(TethysAeAnimName(d), row.mData.mBanName) ||
+            TethysAeAnimOffset(d) != row.mData.mFrameTableOffset ||
+            static_cast<s16>(d.mMaxW) != row.mData.mMaxW ||
+            static_cast<s16>(d.mMaxH) != row.mData.mMaxH ||
+            static_cast<s32>(d.mResourceId) != row.mData.mResourceId ||
+            TethysAeAnimPal(d) != row.mData.mPalOverride)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+static_assert(TethysAeAnimPackExact(), "SATURN 503.ae.1: a packed Exoddus animation row does not give back the row it came from");
+
 constexpr auto kTethysAeBgAnims = TethysAeFoldBgAnims();
 constexpr auto kTethysAeBgDropped = TethysAeFoldBgDropped();
 constexpr TethysAeAnimIdBits kTethysAeAnimIdKnown = TethysAeFoldKnownIds();
@@ -2118,17 +2278,19 @@ void FrameTableOffsetExists(int frameTableOffset, bool isAe, int maxW, int maxH)
         }
     }
 
-    for (const TethysAeAnimRow& entry : kTethysAeAnims.mRows)
+    // SATURN (503.ae.1): over the packed rows (see TethysAeAnimPack).
+    for (u32 r = 0; r < kTethysAeAnimCount; r++)
     {
-        if (entry.mData.mFrameTableOffset == frameTableOffset &&
-            entry.mData.mMaxW == maxW &&
-            entry.mData.mMaxH == maxH)
+        const TethysAeAnimData& entry = kTethysAeAnimPack.mRows[r];
+        if (TethysAeAnimOffset(entry) == frameTableOffset &&
+            entry.mMaxW == maxW &&
+            entry.mMaxH == maxH)
         {
             return;
         }
 
         // special handling for some weird OG behavior (see Explosion.cpp line 184)
-        if (entry.mId == AnimId::Explosion_Small)
+        if (static_cast<s32>(kTethysAeAnimPack.mIds[r]) == static_cast<s32>(AnimId::Explosion_Small))
         {
             return;
         }
@@ -2143,9 +2305,9 @@ void FrameTableOffsetExists(int frameTableOffset, bool isAe)
         return; // SATURN: no Oddysee column in this build, nothing to check against
     }
 
-    for (const TethysAeAnimRow& entry : kTethysAeAnims.mRows)
+    for (const TethysAeAnimData& entry : kTethysAeAnimPack.mRows)
     {
-        if (entry.mData.mFrameTableOffset == frameTableOffset)
+        if (TethysAeAnimOffset(entry) == frameTableOffset)
         {
             return;
         }
@@ -2535,6 +2697,8 @@ const BgAnimRecord BgAnimRec(s32 toFind)
 // are sorted by id at compile time (TethysAeFoldAnims) and the ids are unique, so
 // the search finds the same row the walk found, in at most 10 probes. Its cost
 // per call before and after: not measured.
+// 503.ae.1: the search reads the table of ids alone (2 B a row), then unpacks
+// the one row it found (TethysAeAnimPack, above).
 static const AnimRecord AnimRec(bool /*isAe*/, AnimId toFind)
 {
     const s32 key = static_cast<s32>(toFind);
@@ -2543,7 +2707,7 @@ static const AnimRecord AnimRec(bool /*isAe*/, AnimId toFind)
     while (lo < hi)
     {
         const u32 mid = (lo + hi) >> 1;
-        if (static_cast<s32>(kTethysAeAnims.mRows[mid].mId) < key)
+        if (static_cast<s32>(kTethysAeAnimPack.mIds[mid]) < key)
         {
             lo = mid + 1;
         }
@@ -2552,11 +2716,10 @@ static const AnimRecord AnimRec(bool /*isAe*/, AnimId toFind)
             hi = mid;
         }
     }
-    if (lo < kTethysAeAnimCount && kTethysAeAnims.mRows[lo].mId == toFind)
+    if (lo < kTethysAeAnimCount && static_cast<s32>(kTethysAeAnimPack.mIds[lo]) == key)
     {
-        const TethysAeAnimRow& anim = kTethysAeAnims.mRows[lo];
-        const AnimDetails& data = anim.mData;
-        return AnimRecord{ anim.mId, data.mBanName, data.mFrameTableOffset, data.mMaxW, data.mMaxH, data.mResourceId, data.mPalOverride };
+        const TethysAeAnimData& data = kTethysAeAnimPack.mRows[lo];
+        return AnimRecord{ toFind, TethysAeAnimName(data), TethysAeAnimOffset(data), data.mMaxW, data.mMaxH, data.mResourceId, TethysAeAnimPal(data) };
     }
     const u32 id = static_cast<u32>(toFind);
     if (id < kTethysAeAnimIdCount && ((kTethysAeAnimIdKnown.mBits[id >> 3] >> (id & 7u)) & 1u))
