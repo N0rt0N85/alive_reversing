@@ -2798,6 +2798,12 @@ EXPORT void Factory_BackgroundGlukkon_487CE0(Path_TLV* pTlv, Map* /*pMap*/, TlvI
 }
 
 
+#ifdef TETHYS_SATURN
+// SATURN 2026-12-09: the Mudokon counter notice (PauseMenu.cpp), when the
+// unsaved Mudokons of RuptureFarms are counted as killed below.
+extern "C" void Tethys_NoteMuds(void);
+#endif
+
 EXPORT void Factory_KillUnsavedMuds_487DA0(Path_TLV* /*pTlv*/, Map* pMap, TlvItemInfoUnion tlvOffsetLevelIdPathId, LoadMode loadMode)
 {
     if (loadMode != LoadMode::LoadResourceFromList_1 && loadMode != LoadMode::LoadResource_2)
@@ -2808,7 +2814,16 @@ EXPORT void Factory_KillUnsavedMuds_487DA0(Path_TLV* /*pTlv*/, Map* pMap, TlvIte
             pMap->field_DA_bMapChanged)
         {
             gbKillUnsavedMudsDone_5076CC = 1;
+#ifdef TETHYS_SATURN
+            const s16 tethysKilledWas = sKilledMudokons_5076BC;
+#endif
             sKilledMudokons_5076BC = 28 - sRescuedMudokons_5076C0;
+#ifdef TETHYS_SATURN
+            if (sKilledMudokons_5076BC != tethysKilledWas)
+            {
+                Tethys_NoteMuds(); // SATURN 2026-12-09: only when the count moves
+            }
+#endif
             gMap_507BA8.TLV_Reset_446870(tlvOffsetLevelIdPathId.all, -1, 0, 1);
         }
     }

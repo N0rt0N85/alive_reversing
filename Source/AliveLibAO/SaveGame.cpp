@@ -283,6 +283,10 @@ bool SaveGame::Tethys_InstantOk()
 // by the next Game_Loop.
 static s32 sTethysQuikAsk = 0;
 
+// SATURN 2026-12-09: "partie sauvee" / "chargee" and the time played, 2 s
+// (PauseMenu.cpp), once the save or the load below has been made.
+extern "C" void Tethys_NoteSave(s32 loaded);
+
 // SATURN 478.ao.3: THE PC'S F5 / F6 OF EXODDUS, on the pad of both games: START
 // + Y and START + Z (src/sys_saturn.cxx SaturnPadToAEInput), on the press. Only
 // in a game, not paused (the pause runs its own loop, and would otherwise serve
@@ -318,6 +322,7 @@ void CC SaveGame::Tethys_QuikSaveServe()
         if (Tethys_InstantOk())
         {
             Tethys_AbeCheckpointHere();
+            Tethys_NoteSave(0);
         }
         return;
     }
@@ -348,6 +353,7 @@ void CC SaveGame::Tethys_QuikSaveServe()
     {
         LoadRockTypes_454370(gSaveBuffer_505668.field_234_current_level, gSaveBuffer_505668.field_236_current_path);
     }
+    Tethys_NoteSave(1);
 }
 #endif
 

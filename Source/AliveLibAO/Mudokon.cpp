@@ -384,6 +384,12 @@ Mudokon* Mudokon::ctor_43EED0(Path_TLV* pTlv, s32 tlvInfo)
     return this;
 }
 
+#ifdef TETHYS_SATURN
+// SATURN 2026-12-09: the Mudokon counter notice (PauseMenu.cpp), armed where
+// the count moves in play: here, at the rescue below, and Factory.cpp.
+extern "C" void Tethys_NoteMuds(void);
+#endif
+
 BaseGameObject* Mudokon::dtor_43F6A0()
 {
     SetVTable(this, 0x4BBB28);
@@ -391,6 +397,9 @@ BaseGameObject* Mudokon::dtor_43F6A0()
     if (field_100_health <= FP_FromInteger(0))
     {
         sKilledMudokons_5076BC++;
+#ifdef TETHYS_SATURN
+        Tethys_NoteMuds(); // SATURN 2026-12-09
+#endif
     }
 
     RemoveAlerted();
@@ -2323,6 +2332,9 @@ void Mudokon::Motion_44_RunJumpMid_43E960()
         }
 
         sRescuedMudokons_5076C0++;
+#ifdef TETHYS_SATURN
+        Tethys_NoteMuds(); // SATURN 2026-12-09
+#endif
 
         if (field_1AC_pBirdPortal)
         {

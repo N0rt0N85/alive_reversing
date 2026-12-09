@@ -21,6 +21,21 @@ enum TethysLangText
     kTethysLangText_CdLine0,       // disc fault screen, three rows of 39 columns
     kTethysLangText_CdLine1,
     kTethysLangText_CdLine2,
+    // 2026-12-09: the port's options of Oddysee (src/tethys_options.h) and their
+    // notices, drawn by PauseMenu.cpp in the menu font.
+    kTethysLangText_GameSaved,     // notice after START+Y, then the time played
+    kTethysLangText_GameLoaded,    // notice after START+Z, then the time played
+    kTethysLangText_MudCountFmt,   // "Mudokons: %d rescued, %d killed", exactly two %d, in that order
+    kTethysLangText_MudCountShort, // the same without "Mudokons", beside the time played on the pause page
+    kTethysLangText_OptTitle,      // the OPTIONS page's title, "- options -"
+    kTethysLangText_OptHeat,       // its five rows, in kTethysOpt* order
+    kTethysLangText_OptMosaic,
+    kTethysLangText_OptMudCount,
+    kTethysLangText_OptSubtitles,
+    kTethysLangText_OptSaveNote,
+    kTethysLangText_Yes,           // a row's value
+    kTethysLangText_No,
+    kTethysLangText_OptHint,       // the page's bottom line: confirm glyph "change", back glyph "back"
     kTethysLangText_Count
 };
 

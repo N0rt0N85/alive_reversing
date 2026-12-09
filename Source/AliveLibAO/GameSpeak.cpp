@@ -94,10 +94,20 @@ BaseGameObject* GameSpeak::dtor_40F9C0()
     return dtor_487DF0();
 }
 
+#ifdef TETHYS_SATURN
+// SATURN 2026-12-09: the GameSpeak subtitle (PauseMenu.cpp). Every word goes
+// through here: Abe pushes his eight (Abe.cpp), the Sligs their own values
+// (Slig.cpp), and only Abe's have a subtitle.
+extern "C" void Tethys_NoteSpeak(s32 event);
+#endif
+
 void GameSpeak::VPushEvent_40F9E0(GameSpeakEvents event)
 {
     PushEvent_Impl(event);
     field_14_last_event_frame = gnFrameCount_507670 + 60;
+#ifdef TETHYS_SATURN
+    Tethys_NoteSpeak(static_cast<s32>(event)); // SATURN 2026-12-09
+#endif
 }
 
 

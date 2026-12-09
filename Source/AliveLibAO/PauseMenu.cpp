@@ -19,6 +19,11 @@
 #include "GameAutoPlayer.hpp"
 #include "Abe.hpp" // SATURN (417.ao.1): the death gate reads sActiveHero_507678
 #include "TethysLang.hpp" // SATURN 478.ao.5: the menu text of the disc's edition
+#ifdef TETHYS_SATURN
+    // SATURN 2026-12-09: the port's options of Oddysee. By path from this folder: the
+    // RELIVE objects are compiled without -Isrc (Makefile, the relive flags).
+    #include "../../../src/tethys_options.h"
+#endif
 
 #if ORIGINAL_PS1_BEHAVIOR
     #include "../AliveLibAE/Sys.hpp"
@@ -28,6 +33,8 @@ namespace AO {
 
 #ifdef TETHYS_SATURN
 ALIVE_VAR_EXTERN(SaveData, gSaveBuffer_505668); // SATURN 449.ao.6: the SAVE title names the checkpoint
+ALIVE_VAR_EXTERN(s16, sRescuedMudokons_5076C0); // SATURN 2026-12-09: the Mudokon counter (DDCheat.cpp)
+ALIVE_VAR_EXTERN(s16, sKilledMudokons_5076BC);
 #endif
 
 // SATURN: 425.ao.2 -- THE MENU SPEAKS ITS DISC'S LANGUAGE.
@@ -241,8 +248,19 @@ enum PauseMenuPages
     ePause_0 = 0,
     eSave_1 = 1,
     eControls_2 = 2,
-    eQuit_3 = 3
+    eQuit_3 = 3,
+#ifdef TETHYS_SATURN
+    eTethysOptions_4 = 4, // SATURN 2026-12-09: the port's options (below)
+#endif
 };
+
+#ifdef TETHYS_SATURN
+// SATURN 2026-12-09: the pause page's last row. OPTIONS sits between CONTROLS
+// and QUIT, as gTethysLang.pause has it (tools/langblock.py _pause_with_options).
+    #define TETHYS_PAUSE_LAST 4
+#else
+    #define TETHYS_PAUSE_LAST 3
+#endif
 
 #ifdef TETHYS_SATURN
 // SATURN (ao261.22): the save-result banner.  0 = nothing to show, 1 = saved,
@@ -277,6 +295,12 @@ extern "C" const char* Tethys_SaveDeviceName(s32 device);
 extern "C" s32 Tethys_SaveDeviceGet(void);
 extern "C" s32 Tethys_SaveBatchBegin(void); // 446.ao.12: one library start, pair with End
 extern "C" void Tethys_SaveBatchEnd(void);
+// SATURN 497.ao.1: the time played, counted off the console's clock
+// (src/save_saturn.cxx). Held while this menu is open, so paused time is not
+// played time and the figure drawn below stands still.
+extern "C" void Tethys_PlayClockHold(s32 hold);
+extern "C" void Tethys_PlayClockText(char* out);
+static char_type sTethysPlayed[12] = {};
 static s16 sTethysSlot = 0;
 
 // SNAPSHOT, not a live read. Tethys_SaveSlotMask/Title each go to the device
@@ -287,6 +311,119 @@ static s16 sTethysSlot = 0;
 static s32 sTethysSlotMask = 0;
 static s32 sTethysSlotN = 0;
 static char_type sTethysSlotTitle[4][24] = {};
+
+// SATURN 2026-12-09: THE PORT'S OPTIONS OF ODDYSEE AND THEIR NOTICES.
+//
+// Romain, 2026-12-09: each of these is switched on or off in the options. The
+// byte is Tethys_gOpt (src/tethys_options.h), kept in the options record with
+// the mono pick (src/sys_saturn.cxx CfgCollect). The page is a fifth pause row,
+// OPTIONS; it lists the five switches as "label : yes/no", up and down choose,
+// confirm flips, back leaves and writes the record (Tethys_ConfigSave writes
+// only what changed).
+//
+// The notices are drawn by this object outside the pause, with the menu font
+// it already holds (no new font, no new resource): a line at the top for the
+// Mudokon counter, one under it for a quick save or load, one at the bottom
+// for Abe's GameSpeak word. Each is armed by its event, never polled:
+//   - the counter by the three places that change it in play (Mudokon.cpp,
+//     dtor and rescue; Factory.cpp, the unsaved Mudokons of RuptureFarms), so
+//     a load, a death or a new game, which also write it, show nothing
+//     (Romain: "3s au changement d'etat du compteur, pas d'ecran");
+//   - the save notice by SaveGame::Tethys_QuikSaveServe, after START+Y or Z;
+//   - the subtitle by GameSpeak::VPushEvent_40F9E0, for Abe's eight words only
+//     (the Sligs push 5 to 8 and 23 to 27, which have no row here).
+// Their times are milliseconds of the console's clock (SYS_GetTicks), counted
+// down in VUpdate with each step capped at 100 ms, so a screen change's CD
+// read or the pause itself does not eat a notice. None is drawn over a film,
+// in an attract demo, in the main menu or while the START+L overlay is up.
+extern "C" bool Tethys_gMovieDisplay; // src/renderer_saturn.cxx: a film is on screen
+extern "C" u8 Tethys_gProbeOn;        // src/sys_saturn.cxx: the START+L overlay is up
+extern "C" void Tethys_ConfigSave(void); // src/sys_saturn.cxx: the record, if it changed
+enum
+{
+    kTethysOptRows = 5,  // the page's switches, in kTethysOpt* bit order
+    kTethysNoteMud = 0,  // sTethysNoteMs slots
+    kTethysNoteSave = 1,
+    kTethysNoteSpeak = 2,
+    kTethysNoteN = 3,
+};
+static s16 sTethysOptRow = 0;                  // the options page's selected row
+static s16 sTethysNoteMs[kTethysNoteN] = {};   // what is left of each notice, ms
+static u32 sTethysNoteLast = 0;                // SYS_GetTicks at the last count-down
+static s8 sTethysNoteSpeakRow = 0;             // gTethysLang.gamespeak row of the word
+static char_type sTethysNoteMud[48] = {};      // composed when armed: the counts
+static char_type sTethysNoteSave[40] = {};     // cannot move under a notice's feet
+
+extern "C" void Tethys_NoteMuds(void)
+{
+    if (!(Tethys_gOpt & kTethysOptMudCount))
+    {
+        return;
+    }
+    sprintf(sTethysNoteMud, gTethysLang.text[kTethysLangText_MudCountFmt],
+            sRescuedMudokons_5076C0, sKilledMudokons_5076BC);
+    sTethysNoteMs[kTethysNoteMud] = 3000; // Romain: 3 s
+}
+
+extern "C" void Tethys_NoteSave(s32 loaded)
+{
+    if (Tethys_gOpt & kTethysOptNoSaveNote) // on unless switched off
+    {
+        return;
+    }
+    char_type played[12] = {};
+    Tethys_PlayClockText(played);
+    sprintf(sTethysNoteSave, "%s   %s",
+            gTethysLang.text[loaded ? kTethysLangText_GameLoaded : kTethysLangText_GameSaved], played);
+    sTethysNoteMs[kTethysNoteSave] = 2000; // 2 s, as proposed and accepted
+}
+
+extern "C" void Tethys_NoteSpeak(s32 event)
+{
+    if (!(Tethys_gOpt & kTethysOptSubtitles))
+    {
+        return;
+    }
+    // GameSpeakEvents value -> the controls page's own word for it, the row of
+    // gTethysLang.gamespeak (4 hello, 5 angry, 6 wait, 7 follow me, 8 the high
+    // whistle, 9 fart, 10 the low whistle, 11 laugh). 0 = not one of Abe's.
+    static const s8 kRow[13] = {0, 8, 10, 9, 11, 0, 0, 0, 0, 4, 7, 5, 6};
+    if (event < 1 || event > 12 || !kRow[event])
+    {
+        return;
+    }
+    sTethysNoteSpeakRow = kRow[event];
+    sTethysNoteMs[kTethysNoteSpeak] = 1500;
+}
+
+// Once per VUpdate, outside the pause: count down, then show this object only
+// while a notice has time left and may be seen.
+static void Tethys_NoteTick(PauseMenu* pMenu)
+{
+    const u32 now = SYS_GetTicks();
+    u32 step = now - sTethysNoteLast;
+    sTethysNoteLast = now;
+    if (step > 100u)
+    {
+        step = 100u;
+    }
+    bool any = false;
+    for (s32 i = 0; i < kTethysNoteN; i++)
+    {
+        const s32 left = sTethysNoteMs[i] - static_cast<s32>(step);
+        sTethysNoteMs[i] = static_cast<s16>(left > 0 ? left : 0);
+        any = any || left > 0;
+    }
+    if (any && !gAttract_507698 && !Tethys_gProbeOn && !Tethys_gMovieDisplay
+        && gMap_507BA8.field_0_current_level != LevelIds::eMenu_0)
+    {
+        pMenu->field_6_flags.Set(BaseGameObject::eDrawable_Bit4);
+    }
+    else
+    {
+        pMenu->field_6_flags.Clear(BaseGameObject::eDrawable_Bit4);
+    }
+}
 
 static void Tethys_SnapshotSlots()
 {
@@ -348,6 +485,9 @@ void PauseMenu::VUpdate_44DFB0()
             return;
         }
     }
+    // SATURN 2026-12-09: the notices (see Tethys_NoteTick). Before the death
+    // gate, so a notice still runs out while Abe dies.
+    Tethys_NoteTick(this);
 #endif
 #ifdef TETHYS_SATURN
     // SATURN (417.ao.1): NO PAUSE BETWEEN DEATH AND RESPAWN. AO's pause has no
@@ -389,6 +529,13 @@ void PauseMenu::VUpdate_44DFB0()
         field_132_always_0 = 0;
         field_11E_selected_glow = 52;
         field_120_selected_glow_counter = 8;
+#ifdef TETHYS_SATURN
+        // SATURN 497.ao.1: hold the play clock and take its text once. Once, and
+        // not in VRender: the text cache is keyed by content, and the figure
+        // cannot move while the clock is held.
+        Tethys_PlayClockHold(1);
+        Tethys_PlayClockText(sTethysPlayed);
+#endif
 
         // This is bad, let's nuke it later :)
         while (1)
@@ -446,7 +593,12 @@ void PauseMenu::VUpdate_44DFB0()
                 eContinue_0 = 0,
                 eSave_1 = 1,
                 eControls_2 = 2,
+#ifdef TETHYS_SATURN
+                eOptions_3 = 3, // SATURN 2026-12-09: see TETHYS_PAUSE_LAST
+                eQuit_4 = 4
+#else
                 eQuit_3 = 3
+#endif
             };
 
             switch (field_126_page)
@@ -456,7 +608,7 @@ void PauseMenu::VUpdate_44DFB0()
                     if (Input().IsAnyHeld(InputCommands::eCheatMode | InputCommands::eDown))
                     {
                         field_124++;
-                        if (field_124 > 3)
+                        if (field_124 > TETHYS_PAUSE_LAST) // SATURN 2026-12-09: was 3
                         {
                             field_124 = 0;
                         }
@@ -468,7 +620,7 @@ void PauseMenu::VUpdate_44DFB0()
                         field_124--;
                         if (field_124 < 0)
                         {
-                            field_124 = 3;
+                            field_124 = TETHYS_PAUSE_LAST; // SATURN 2026-12-09: was 3
                         }
                         SFX_Play_43AE60(SoundEffect::MenuNavigation_61, 45, 400, 0);
                     }
@@ -586,7 +738,18 @@ void PauseMenu::VUpdate_44DFB0()
                                 SFX_Play_43AD70(SoundEffect::IngameTransition_107, 90, 0);
                                 break;
                             }
+#ifdef TETHYS_SATURN
+                            case Page1Selectables::eOptions_3:
+                            {
+                                field_126_page = PauseMenuPages::eTethysOptions_4;
+                                sTethysOptRow = 0;
+                                SFX_Play_43AD70(SoundEffect::IngameTransition_107, 90, 0);
+                                break;
+                            }
+                            case Page1Selectables::eQuit_4:
+#else
                             case Page1Selectables::eQuit_3:
+#endif
                             {
                                 field_126_page = PauseMenuPages::eQuit_3;
                                 field_124 = 0;
@@ -833,6 +996,39 @@ void PauseMenu::VUpdate_44DFB0()
                     }
                     break;
                 }
+#ifdef TETHYS_SATURN
+                case PauseMenuPages::eTethysOptions_4:
+                {
+                    // SATURN 2026-12-09: the buttons of the quit page, back and
+                    // confirm, plus up and down to choose and left or right to
+                    // flip as confirm does.
+                    if (Input().IsAnyHeld(InputCommands::eBack | InputCommands::eHop))
+                    {
+                        field_126_page = PauseMenuPages::ePause_0;
+                        field_124 = Page1Selectables::eOptions_3;
+                        SFX_Play_43AE60(SoundEffect::PossessEffect_21, 40, 2400, 0);
+                        Tethys_ConfigSave();
+                        break;
+                    }
+                    if (Input().IsAnyHeld(InputCommands::eCheatMode | InputCommands::eDown))
+                    {
+                        sTethysOptRow = static_cast<s16>(sTethysOptRow + 1 < kTethysOptRows ? sTethysOptRow + 1 : 0);
+                        SFX_Play_43AE60(SoundEffect::MenuNavigation_61, 45, 400, 0);
+                    }
+                    if (Input().IsAnyHeld(InputCommands::eUp))
+                    {
+                        sTethysOptRow = static_cast<s16>(sTethysOptRow > 0 ? sTethysOptRow - 1 : kTethysOptRows - 1);
+                        SFX_Play_43AE60(SoundEffect::MenuNavigation_61, 45, 400, 0);
+                    }
+                    if (Input().IsAnyHeld(InputCommands::eThrowItem | InputCommands::eUnPause_OrConfirm | InputCommands::eDoAction
+                                          | InputCommands::eLeft | InputCommands::eRight))
+                    {
+                        Tethys_gOpt = static_cast<u8>(Tethys_gOpt ^ (1u << sTethysOptRow));
+                        SFX_Play_43AD70(SoundEffect::IngameTransition_107, 90, 0);
+                    }
+                    break;
+                }
+#endif
                 default:
                 {
                     break;
@@ -843,6 +1039,9 @@ void PauseMenu::VUpdate_44DFB0()
             {
                 Input().Update(GetGameAutoPlayer());
                 field_6_flags.Clear(Options::eDrawable_Bit4);
+#ifdef TETHYS_SATURN
+                Tethys_PlayClockHold(0); // SATURN 497.ao.1: the one way out of this loop
+#endif
                 break;
             }
         }
@@ -876,8 +1075,14 @@ void PauseMenu::VRender(PrimHeader** ppOt)
 // parameter, no other s32 sits beside it, and the positional tail now exists
 // once in this file instead of five times.  Every line this menu adds is
 // centred on 184, so the centring folds in as well.
+//
+// 2026-12-09: the blend mode follows the cursor, as a TPageAbr: an enum class
+// does not convert from an s32, so a cursor passed one slot too far does not
+// compile. The menu's lines keep eBlend_0; the notices drawn in play take
+// eBlend_1, the mode of the game's own text in play (LCDScreen, GasCountDown).
 static s32 Tethys_DrawLine(AliveFont& font, PrimHeader** ppOt, const char_type* text,
-                           s16 y, u8 r, u8 g, u8 b, s32 polyOffset)
+                           s16 y, u8 r, u8 g, u8 b, s32 polyOffset,
+                           TPageAbr abr = TPageAbr::eBlend_0)
 {
     // Centre on 184 and keep the line on screen.  MEASURED: MeasureWidth and
     // the entry x are in the SAME space, the 368-wide one whose centre IS 184
@@ -898,7 +1103,7 @@ static s32 Tethys_DrawLine(AliveFont& font, PrimHeader** ppOt, const char_type* 
         text,
         x,
         y,
-        TPageAbr::eBlend_0,
+        abr,
         1,
         0,
         Layer::eLayer_Menu_41,
@@ -907,6 +1112,39 @@ static s32 Tethys_DrawLine(AliveFont& font, PrimHeader** ppOt, const char_type* 
         FP_FromInteger(1),
         640,
         0);                     // colorRandomRange
+}
+
+// SATURN 2026-12-09: the notices, drawn in play (see Tethys_NoteTick), stacked
+// at the BOTTOM: the counter at 154, the save notice at 177, the word at 200,
+// clear of the bottom of a 240-line screen.
+//   NOT AT THE TOP, WHERE THE LCD SCREENS WRITE. The first layout (16 and 40,
+// under the pause page's top line) put "PARTIE SAUVEE" right over the LCD of
+// R1P15C02 in Mednafen, the two green texts mixed and unreadable. Measured on
+// the 45 LCDScreen_98 TLVs of the 14 levels (LCDScreen::VRender_434400's row,
+// the 640x240 window centred in the 1024x480 cell, ScreenManager.cpp ypos 120):
+// their text rows run from 22 to 89. A notice at row y lights lines y+8 to
+// y+22 (Mednafen, the save notice at 40 on lines 48-62), so 154 and down are
+// clear of every one of them. In the pause the LCDs are hidden (LCDScreen.cpp,
+// 442.ao.7), so the pause page's top line keeps row 16.
+static void Tethys_NoteRender(AliveFont& font, PrimHeader** ppOt)
+{
+    s32 cursor = 0;
+    if (sTethysNoteMs[kTethysNoteMud] > 0)
+    {
+        cursor = Tethys_DrawLine(font, ppOt, sTethysNoteMud, 154, 128u, 128u, 128u, cursor, TPageAbr::eBlend_1);
+    }
+    if (sTethysNoteMs[kTethysNoteSave] > 0)
+    {
+        cursor = Tethys_DrawLine(font, ppOt, sTethysNoteSave, 177, 96u, 255u, 96u, cursor, TPageAbr::eBlend_1);
+    }
+    if (sTethysNoteMs[kTethysNoteSpeak] > 0 && sTethysNoteSpeakRow)
+    {
+        // Through the formatter, as DrawEntries runs the controls page's own
+        // copy of the word, so both read the same.
+        char_type word[64] = {};
+        String_FormatString_450DC0(gTethysLang.gamespeak[sTethysNoteSpeakRow].field_4_strBuf, word);
+        cursor = Tethys_DrawLine(font, ppOt, word, 200, 160u, 160u, 160u, cursor, TPageAbr::eBlend_1);
+    }
 }
 #endif
 
@@ -1165,6 +1403,13 @@ void PauseMenu::VRender_44E6F0(PrimHeader** ppOt)
     {
         return;
     }
+    // SATURN 2026-12-09: outside the pause this object is drawable only for
+    // the notices (Tethys_NoteTick). field_11C is 1 for the whole modal loop.
+    if (!field_11C)
+    {
+        Tethys_NoteRender(field_E4_font, ppOt);
+        return;
+    }
 #endif
     switch (field_126_page)
     {
@@ -1220,6 +1465,34 @@ void PauseMenu::VRender_44E6F0(PrimHeader** ppOt)
                 FP_FromInteger(1),
                 640,
                 0);
+#ifdef TETHYS_SATURN
+            // SATURN 497.ao.1: the time played, on the pause page only, in the
+            // row the save page gives its device line (16..39, free here: the
+            // title sits at 42). Through Tethys_DrawLine, like every line this
+            // menu adds, so the cursor cannot be mis-slotted; its digits and its
+            // h, m, s are characters the slot titles already draw in this font.
+            //   2026-12-09: with the Mudokon counter switched on, the counts
+            // follow the time on the same line, in the short form: two lines do
+            // not fit between the top and the title, and the long form beside
+            // the time is wider than the screen in Spanish (measured on the
+            // generated font1: 81 + 282 of 368 before the gap).
+            if (field_126_page == PauseMenuPages::ePause_0)
+            {
+                char_type top[64];
+                s32 n = sprintf(top, "%s", sTethysPlayed);
+                if (Tethys_gOpt & kTethysOptMudCount)
+                {
+                    n += sprintf(top + n, "%s", n ? "   " : "");
+                    sprintf(top + n, gTethysLang.text[kTethysLangText_MudCountShort],
+                            sRescuedMudokons_5076C0, sKilledMudokons_5076BC);
+                }
+                if (top[0])
+                {
+                    polyOffset = Tethys_DrawLine(field_E4_font, ppOt, top, 16,
+                                                 112u, 112u, 112u, polyOffset);
+                }
+            }
+#endif
             DrawEntries(ppOt, entries, field_124, polyOffset);
             break;
         }
@@ -1375,6 +1648,35 @@ void PauseMenu::VRender_44E6F0(PrimHeader** ppOt)
             DrawEntries(ppOt, entries, 0);
             break;
         }
+#ifdef TETHYS_SATURN
+        case PauseMenuPages::eTethysOptions_4:
+        {
+            // SATURN 2026-12-09: the five switches as rows of the pause page's
+            // shape (same column, same 25 step from 72, same colours), the
+            // title where the pause page has its own and the hint where the
+            // controls page has its own. On the stack: DrawEntries formats each
+            // string into its own stack buffer before drawing, so nothing here
+            // is read after this call.
+            static const u16 kTextOf[kTethysOptRows] = {
+                kTethysLangText_OptHeat, kTethysLangText_OptMosaic, kTethysLangText_OptMudCount,
+                kTethysLangText_OptSubtitles, kTethysLangText_OptSaveNote};
+            char_type line[kTethysOptRows][48];
+            PauseEntry rows[kTethysOptRows + 3];
+            for (s32 i = 0; i < kTethysOptRows; i++)
+            {
+                // kTethysOptNoSaveNote is the one switch stored inverted.
+                const bool on = ((Tethys_gOpt >> i) & 1u) != (i == kTethysOptRows - 1 ? 1u : 0u);
+                sprintf(line[i], "%s : %s", gTethysLang.text[kTextOf[i]],
+                        gTethysLang.text[on ? kTethysLangText_Yes : kTethysLangText_No]);
+                rows[i] = {184, static_cast<s16>(72 + 25 * i), line[i], 128u, 16u, 255u, 1};
+            }
+            rows[kTethysOptRows] = {184, 42, gTethysLang.text[kTethysLangText_OptTitle], 228u, 116u, 99u, 1};
+            rows[kTethysOptRows + 1] = {184, 205, gTethysLang.text[kTethysLangText_OptHint], 160u, 160u, 160u, 1};
+            rows[kTethysOptRows + 2] = {0, 0, nullptr, 0u, 0u, 0u, 0};
+            DrawEntries(ppOt, rows, sTethysOptRow, 0);
+            break;
+        }
+#endif
         default:
         {
             ALIVE_FATAL("Unknown menu page!");

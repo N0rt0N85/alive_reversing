@@ -63,7 +63,7 @@ enum : s32
 
 struct TethysLangBlock final
 {
-    char_type magic[16];          // "TETHYS LANG AO01", how langblock.py finds the block
+    char_type magic[16];          // "TETHYS LANG AO02", how langblock.py finds the block (AO02: 2026-12-09)
     TethysLangBlock* self;        // its own address: turns the pointers below into offsets
     u32 size;                     // sizeof(TethysLangBlock)
     u32 poolUsed;
@@ -80,7 +80,7 @@ struct TethysLangBlock final
     const char_type* levelNames[20];    // gLevelNames_4CE1D4, also the save title
     const char_type* inputActions[8];   // inputActions_4D0070
     const char_type* text[kTethysLangText_Count];
-    PauseMenu::PauseEntry pause[6];     // pauseEntries_4CDE50, each table with its null row
+    PauseMenu::PauseEntry pause[7];     // pauseEntries_4CDE50, each table with its null row (2026-12-09: + OPTIONS)
     PauseMenu::PauseEntry quit[3];      // quitEntries_4CDEA8
     PauseMenu::PauseEntry save[4];      // saveEntries_4CDED0
     PauseMenu::PauseEntry controls[17]; // controlsPageOne_4CDF00

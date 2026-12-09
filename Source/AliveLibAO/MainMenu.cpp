@@ -1666,6 +1666,7 @@ void Menu::MainScreen_Render_47BED0(PrimHeader** ppOt)
 
 #ifdef TETHYS_SATURN
 extern "C" s32 Tethys_CheatButtonHeld(); // src/sys_saturn.cxx: R down on pad 1 (446.ao.3)
+extern "C" void Tethys_PlayClockSet(u32 seconds); // src/save_saturn.cxx: the time played (497.ao.1)
 
 // SATURN (448.ao.7): demos the rotation passes over, bit N = PLAYBK<N>.JOY. A
 // demo replays recorded input open loop, so one that drifts from its recording
@@ -2620,6 +2621,13 @@ void Menu::NewGameStart_47B9C0()
             pPauseMenu_5080E0 = ao_new<PauseMenu>();
             pPauseMenu_5080E0->ctor_44DEA0();
         }
+
+#ifdef TETHYS_SATURN
+        // SATURN 497.ao.1: a game starts here (the first screen, or the level
+        // select's), so the time played starts at 0. An attract demo, above,
+        // leaves the clock alone; a load sets it in src/save_saturn.cxx.
+        Tethys_PlayClockSet(0);
+#endif
 
         if (field_20C_bStartInSpecificMap)
         {

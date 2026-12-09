@@ -24,7 +24,7 @@ static_assert(InputCommands::eRightGameSpeak == 0x1 && InputCommands::eSneak == 
                   && InputCommands::eCrouchOrRoll == 0x40 && InputCommands::eDoAction == 0x80
                   && InputCommands::eUnPause_OrConfirm == 0x200 && InputCommands::eBack == 0x800,
               "langblock.py CMD");
-static_assert(kTethysLangText_Count == 14, "langblock.py TEXT_IDS");
+static_assert(kTethysLangText_Count == 27, "langblock.py TEXT_IDS"); // 2026-12-09: 14 + the options' 13
 
 #define TL_P(n) (&gTethysLang.pool[n])
 
