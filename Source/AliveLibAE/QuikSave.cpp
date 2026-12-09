@@ -901,7 +901,7 @@ void CC Quicksave_SaveWorldInfo_4C9310(Quicksave_WorldInfo* pInfo)
 extern "C" s32 Tethys_AeSaveBegin(void);
 extern "C" s32 Tethys_AeSavePart(s32 index, const u8* raw, s32 rawLen, s32 used);
 extern "C" s32 Tethys_AeSaveTakeFirst(u8* out, s32 outMax);
-extern "C" s32 Tethys_AeSaveCommit(const char* title, u32 playFrames);
+extern "C" s32 Tethys_AeSaveCommit(const char* title);
 extern "C" void Tethys_AeSaveEnd(void);
 extern "C" s32 Tethys_AeSaveRead(s32 slot, u8* out, s32 outMax, s32* pParked);
 extern "C" s32 Tethys_AeUnpark(u8* buf, s32 outMax, s32 park);
@@ -957,9 +957,11 @@ bool Quicksave_WriteSlot_Saturn(const char_type* pTitle)
         }
         if (bNow)
         {
-            // The play time the PSX card header carried (MEMCARD_Generate_Timestamp_String_4A21F0).
-            const u32 playFrames = sGnFrame_5C1B84 - static_cast<u32>(sGameStartedFrame_5C1B88);
-            bSaved = Tethys_AeSaveCommit(pTitle, playFrames) != 0;
+            // SATURN 509: the time played is the console clock's, counted by
+            // src/save_saturn.cxx; this passed the frame count the PSX card
+            // header carried (MEMCARD_Generate_Timestamp_String_4A21F0), which
+            // nothing read back.
+            bSaved = Tethys_AeSaveCommit(pTitle) != 0;
         }
         // 3. THE CHECKPOINT BACK, written or not: saving moves no respawn.
         if (bChk && bNow)

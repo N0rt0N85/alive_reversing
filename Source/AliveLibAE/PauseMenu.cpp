@@ -111,6 +111,21 @@ extern "C" s32 Tethys_SaveFreeBlocks(void);
 extern "C" s32 Tethys_SaveNeedBlocks(void);
 extern "C" s32 Tethys_AeSaveList(char* titles, u32* serials);
 extern "C" s32 Tethys_AeSaveDelete(s32 slot);
+extern "C" void Tethys_PlayClockHold(s32 hold); // src/save_saturn.cxx: the time played (509)
+extern "C" void Tethys_PlayClockText(char* out);
+
+// SATURN 509: THE TIME PLAYED, at the left of the pause page's top row, across
+// from the camera code at 280 ("pause" is centred at 184 between them), in
+// that code's colour and its figures: the font's small digits and lower case,
+// as Update_48FD80 writes the code. Taken once as the menu opens, while the
+// count is held, so it stands still and the text cache sees one string.
+//   509.ae.3: AND FORMATTED AS THE CODE IS. The rows of a page go through
+// String_FormatString_4969D0 before DrawString (Page_Base_Render_490A50), which
+// adds 32 to every byte from 224 up: that step, not the -58 alone, takes a
+// digit to the font's small figures (bytes 22 to 31). 509.ae.2 drew this text
+// without it and showed "H M S" with no figure at all [Mednafen, French disc,
+// 2026-12-09]; the camera code beside it, formatted, showed its own.
+static char_type sTethysPlayed[12] = {};
 
 // The save page's state. File-scope, not PauseMenu fields: the class has an
 // ALIVE_ASSERT_SIZEOF and there is one pause menu.
@@ -1198,6 +1213,15 @@ void PauseMenu::Page_Base_Render_490A50(PrimHeader** ot, PauseMenu::PauseMenuPag
 
         e = &mp->field_8_menu_items[++i];
     }
+#ifdef TETHYS_SATURN
+    if (mp->field_8_menu_items == PauseMenu__PageEntryList_Main_55E1C8 && sTethysPlayed[0])
+    {
+        field_142_poly_offset = static_cast<s16>(field_F4_font.DrawString_4337D0(
+            ot, sTethysPlayed, 16, 16, TPageAbr::eBlend_0, 1, 0, Layer::eLayer_Menu_41,
+            static_cast<s8>(128), static_cast<s8>(16), static_cast<s8>(255),
+            field_142_poly_offset, FP_FromDouble(1.0), 640, 0));
+    }
+#endif
 }
 
 void PauseMenu::RestartPath()
@@ -2288,6 +2312,23 @@ void PauseMenu::Update_48FD80()
                 field_158_animation.Load_Pal_40A530(field_158_animation.field_20_ppBlock, pHeader->field_0_clut_offset);
                 sDisableFontFlicker_5C9304 = 1;
                 field_144_active_menu = sPM_Page_Main_5465B0;
+#ifdef TETHYS_SATURN
+                // SATURN 509: hold the time played, and take its text once.
+                Tethys_PlayClockHold(1);
+                {
+                    char_type played[12] = {};
+                    Tethys_PlayClockText(played);
+                    for (char_type* c = played; *c; c++)
+                    {
+                        if (*c >= '0' && *c <= '9')
+                        {
+                            *c = static_cast<char_type>(*c - 58); // the small digits, as the camera code
+                        }
+                    }
+                    // 509.ae.3: then the page's own formatting, as the code's row gets (top of this file).
+                    String_FormatString_4969D0(played, sTethysPlayed, static_cast<s32>(sizeof(sTethysPlayed)), 1);
+                }
+#endif
 
                 // Start pause menu update/render loop
                 while (word12C_flags & 1)
@@ -2353,6 +2394,9 @@ void PauseMenu::Update_48FD80()
                 sInputObject_5BD4E0.Update(GetGameAutoPlayer());
 
                 field_6_flags.Clear(BaseGameObject::eDrawable_Bit4);
+#ifdef TETHYS_SATURN
+                Tethys_PlayClockHold(0); // SATURN 509: every page that leaves ends here
+#endif
             }
         }
     }

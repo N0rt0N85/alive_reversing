@@ -2197,6 +2197,9 @@ void MainMenuController::Page_Front_Render_4D24B0(PrimHeader** ot)
 
 ALIVE_VAR(1, 0xbb43dc, s16, word_BB43DC, 0);
 ALIVE_VAR(1, 0x5c1b88, s32, sGameStartedFrame_5C1B88, 0);
+#ifdef TETHYS_SATURN
+extern "C" void Tethys_PlayClockSet(u32 seconds); // src/save_saturn.cxx: the time played (509)
+#endif
 
 MainMenuNextCam MainMenuController::LoadNewGame_Update_4D0920(u32 /*input*/)
 {
@@ -2409,6 +2412,9 @@ EXPORT MainMenuNextCam MainMenuController::BackStory_Or_NewGame_Update_4D1C60(u3
         {
             sCurrentControllerIndex_5C1BBE = 0;
             sGameStartedFrame_5C1B88 = sGnFrame_5C1B84;
+#ifdef TETHYS_SATURN
+            Tethys_PlayClockSet(0); // SATURN 509: the time played starts again (src/save_saturn.cxx)
+#endif
             return MainMenuNextCam(MainMenuCams::eGameIsLoading_ShaddapCam, NO_SELECTABLE_BUTTONS);
         }
     }
@@ -3001,6 +3007,9 @@ MainMenuNextCam MainMenuController::PSX_Gamemode_Selection_Update_4D48C0(u32 inp
     if (input & InputCommands::Enum::eUnPause_OrConfirm)
     {
         sGameStartedFrame_5C1B88 = sGnFrame_5C1B84;
+#ifdef TETHYS_SATURN
+        Tethys_PlayClockSet(0); // SATURN 509: the time played starts again (src/save_saturn.cxx)
+#endif
         sCurrentControllerIndex_5C1BBE = 0;
         const Bool32 twoPlayerModeSelected = field_1FC_button_index == 1;
 
