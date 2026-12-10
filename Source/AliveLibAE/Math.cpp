@@ -39,6 +39,24 @@ EXPORT void AE_SetRndSeed(u8 v)
 
 EXPORT u32 CC Math_FixedPoint_Multiply_496C50(s32 op1, s32 op2)
 {
+#ifdef TETHYS_SATURN
+    // SATURN (513.ae.2, 513.ao.2): the same bits from one 32x32->64 product. The three partial
+    // products below are |op1| * |op2| >> 16 taken modulo 2^32, which is bits
+    // 16 to 47 of the 64-bit product; SH-2 forms that product in one
+    // instruction (dmulu.l, read in the object: no call). Equal on 3,000,400
+    // pairs, the extremes and 0x7FFFFFFF / -0x80000000 among them, in an offline
+    // model of both, and on 15,626,259 calls of the demos of both games, each
+    // checked against the partial products (513.ae.2, 513.ao.2, Mednafen).
+    // Every FixedPoint * of both games lands here (AO's FixedPoint.hpp
+    // includes this game's), and it was 0.9 % of Exoddus's play samples under
+    // Mednafen, 1.2 ms a tick on FDP13C04 (512.ae.9). Over the play screens:
+    // 0.322 -> 0.139 ms a tick on Exoddus (513.ae.3 against 512.ae.9), 0.240 ->
+    // 0.110 on Oddysee (513.ao.3 against 512.ao.2).
+    const u32 a = op1 < 0 ? 0u - static_cast<u32>(op1) : static_cast<u32>(op1);
+    const u32 b = op2 < 0 ? 0u - static_cast<u32>(op2) : static_cast<u32>(op2);
+    const u32 p = static_cast<u32>((static_cast<u64>(a) * b) >> 16);
+    return (op1 < 0) != (op2 < 0) ? 0u - p : p;
+#else
     u32 op1a;   // ecx
     u32 op2a;   // esi
     s32 result; // eax
@@ -55,6 +73,7 @@ EXPORT u32 CC Math_FixedPoint_Multiply_496C50(s32 op1, s32 op2)
     if ((op1 < 0) != (op2 < 0))
         result = -result;
     return result;
+#endif
 }
 
 EXPORT u32 CC Math_FixedPoint_Divide_496B70(s32 op1, s32 op2)
