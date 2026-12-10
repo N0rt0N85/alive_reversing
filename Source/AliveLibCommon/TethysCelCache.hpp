@@ -12,7 +12,9 @@
 //     UPWARD and evicts only what it overwrites;
 //   * the key is the cel's source pointer plus its decoded length, so a moved or
 //     freed block makes a miss, and the resource manager flushes the cache on
-//     every free and every compaction anyway (Tethys_DbufScratchForget);
+//     every compaction anyway (Tethys_DbufScratchForget); Exoddus's frees drop
+//     only the cels of the freed block since 512.ae.6
+//     (Tethys_DbufScratchForgetBlock; this line said every free flushed all);
 //   * Tethys_CelPrefetch posts the NEXT tick's cels to the slave SH-2
 //     (src/slave_lzss.cxx), Tethys_CelFence settles them before the sprite flush
 //     (src/sys_saturn.cxx Tethys_PresentFrameOnce).
@@ -95,10 +97,15 @@ extern "C" unsigned int Tethys_gDbufCelWraps = 0; // 'ev' on overlay row 28
 static inline bool Tethys_BlockPtrSane(const unsigned char* b)
 {
     const unsigned int a = reinterpret_cast<unsigned int>(b);
-    return (a >= 0x02400000u && a < 0x02800000u)   // cart, cached
-        || (a >= 0x22400000u && a < 0x22800000u)   // cart, uncached
+    // SATURN (512.ae.7): LWRAM first. Without a cartridge the resource heap is
+    // LWRAM, so the common block paid all four tests to pass on the last one;
+    // the tests are pure and ORed, so the order changes no answer. Profiled on
+    // Exoddus (512.ae.6, Mednafen, 22 demos): 0.6 % of the play samples, out of
+    // line (-Os), 1,625 of 1,764 of them from Animation::Get_FrameHeader_40B730.
+    return (a >= 0x00200000u && a < 0x00300000u)   // LWRAM
         || (a >= 0x06000000u && a < 0x06100000u)   // HWRAM
-        || (a >= 0x00200000u && a < 0x00300000u);  // LWRAM
+        || (a >= 0x02400000u && a < 0x02800000u)   // cart, cached
+        || (a >= 0x22400000u && a < 0x22800000u);  // cart, uncached
 }
 
 // Every function that reads or reshapes the cache settles an open batch first,
@@ -122,6 +129,32 @@ extern "C" void Tethys_DbufScratchForget()
     sTethysCelN = 0;
     sTethysCelLow = Tethys_gDbufScratchBytes;
     Tethys_gDbufCelLive = 0;
+}
+
+// 512.ae.6: one block freed. The key is a cel's source address, which lies
+// inside its animation block, so only the entries whose source lies inside the
+// freed block can be served wrong pixels once its bytes are re-tenanted; the
+// others stay true. The compactor, which moves blocks, still forgets everything
+// (Tethys_DbufScratchForget). Under Mednafen (512.ae.5, demo 17 "Glukkon",
+// BWP13C14) the whole flush at every free threw away 2.70 cels a tick that the
+// second SH-2 had decoded and the master had not used yet, of 5.18 posted.
+// Checked on 512.ae.8 (22 demos, Mednafen): 134,514 cels kept across a free,
+// none different from a fresh decode of its source.
+extern "C" void Tethys_DbufScratchForgetBlock(const unsigned char* pBlock, unsigned int bytes)
+{
+    TETHYS_CEL_QUIESCE(); // the slave may be writing into what this forgets
+    const unsigned int lo = reinterpret_cast<unsigned int>(pBlock);
+    unsigned int k = 0;
+    for (unsigned int i = 0; i < sTethysCelN; i++)
+    {
+        const unsigned int a = reinterpret_cast<unsigned int>(sTethysCel[i].src);
+        if (a - lo >= bytes)
+        {
+            sTethysCel[k++] = sTethysCel[i]; // outside the block: still true
+        }
+    }
+    sTethysCelN = k;
+    Tethys_gDbufCelLive = k;
 }
 
 // Index of this cel's entry, or -1. No side effects.

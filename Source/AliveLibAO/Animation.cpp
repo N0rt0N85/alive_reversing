@@ -744,10 +744,16 @@ extern "C" volatile s32 Tethys_gAnimBadBlock = 0; // count of skipped garbage-bl
 static inline bool Tethys_BlockPtrSane(const u8* b)
 {
     const u32 a = reinterpret_cast<u32>(b);
-    return (a >= 0x02400000u && a < 0x02800000u)   // cart, cached
-        || (a >= 0x22400000u && a < 0x22800000u)   // cart, uncached
+    // SATURN (512.ae.7): LWRAM first. Without a cartridge the resource heap is
+    // LWRAM, so the common block paid all four tests to pass on the last one;
+    // the tests are pure and ORed, so the order changes no answer. Profiled on
+    // Exoddus (512.ae.6, Mednafen, 22 demos): 0.6 % of the play samples, out of
+    // line (-Os), 1,625 of 1,764 of them from Animation::Get_FrameHeader_40B730.
+    // Oddysee (512.ao.2 against 512.ao.3, 30 demos): 0.104 -> 0.088 ms a tick.
+    return (a >= 0x00200000u && a < 0x00300000u)   // LWRAM
         || (a >= 0x06000000u && a < 0x06100000u)   // HWRAM
-        || (a >= 0x00200000u && a < 0x00300000u);  // LWRAM
+        || (a >= 0x02400000u && a < 0x02800000u)   // cart, cached
+        || (a >= 0x22400000u && a < 0x22800000u);  // cart, uncached
 }
 
 // SATURN (bt955): the SAME corruption class also reaches the UPDATE/CULLING

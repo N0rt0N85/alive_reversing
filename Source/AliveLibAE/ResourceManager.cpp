@@ -86,6 +86,7 @@ ALIVE_VAR(1, 0xAB49F8, u8*, spResourceHeapEnd_AB49F8, nullptr);
 extern "C" [[noreturn]] void Tethys_Fatal(const char_type* msg);
 extern "C" u32 Tethys_RawTicks();                          // src/sys_saturn.cxx, ~208 a ms
 extern "C" void Tethys_DbufScratchForget();                // TethysCelCache.hpp, in AE Animation.cpp
+extern "C" void Tethys_DbufScratchForgetBlock(const unsigned char* pBlock, unsigned int bytes); // 512.ae.6, same file
 extern "C" void Tethys_MoveDown(void* pDst, const void* pSrc, u32 n); // src/stdlib_saturn.cxx
 extern "C" void Tethys_WedgeCensus(void);                  // src/sys_saturn.cxx
 extern "C" void Tethys_ResNullReport(u32 n, u32 type, u32 id, u32 size,
@@ -1941,7 +1942,12 @@ s16 CC ResourceManager::FreeResource_Impl_49C360(u8* handle)
             // hit serving the wrong pixels. Flush here, where a block REALLY
             // frees (a decrement that leaves holders frees nothing), exactly as
             // AO does; the compactor keeps its own flush (Reclaim_Memory_49C470).
-            Tethys_DbufScratchForget();
+            // 512.ae.6: only the cels of THIS block, see
+            // Tethys_DbufScratchForgetBlock. field_0_size counts the header
+            // (Split_block_49BDC0), except after Move_Resources_To_DArray_49C1C0,
+            // which writes it without the header: one header of margin covers
+            // both readings, and forgetting too much only costs a decode.
+            Tethys_DbufScratchForgetBlock(reinterpret_cast<const unsigned char*>(pHeader), pHeader->field_0_size + sizeof(Header));
 #endif
             pHeader->field_8_type = Resource_Free;
             pHeader->field_6_flags = 0;

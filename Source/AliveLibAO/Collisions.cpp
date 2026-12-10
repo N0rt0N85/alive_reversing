@@ -169,6 +169,27 @@ inline Fixed_24_8 operator/(const Fixed_24_8& lhs, const Fixed_24_8& rhs)
     return r;
 }
 
+// SATURN: the bit of a line type, from a table. The SH-2 has no variable shift
+// (shld is SH-3), so `1 << (type % 32)` was a call to libgcc's ___ashlsi3_r0 for
+// every line RayCast_40C410 tests, on every ray. Measured on Exoddus's copy of
+// this loop (Collisions::Raycast_Impl, 512.ae.6 under Mednafen, WDT sampling of
+// the master's PC): 0.30 ms a tick over its 22 demos, 1.32 on FDP13C03. The type
+// is a u8 (eLineTypes), so `% 32` is `& 31` and the table gives the same bit.
+static const u32 kTethysLineTypeBit[32] = {
+    1u << 0, 1u << 1, 1u << 2, 1u << 3, 1u << 4, 1u << 5, 1u << 6, 1u << 7,
+    1u << 8, 1u << 9, 1u << 10, 1u << 11, 1u << 12, 1u << 13, 1u << 14, 1u << 15,
+    1u << 16, 1u << 17, 1u << 18, 1u << 19, 1u << 20, 1u << 21, 1u << 22, 1u << 23,
+    1u << 24, 1u << 25, 1u << 26, 1u << 27, 1u << 28, 1u << 29, 1u << 30, 1u << 31};
+
+// SATURN: this one function at -O2 (RELIVE compiles -Os, Makefile RELIVE_CCFLAGS).
+// It runs once per line of the path for every ray, and -Os indexes the line
+// array with a mul.l and reloads spilled bounds each pass where -O2 steps a
+// pointer: 784 B of text for this function against 660 at -Os (+124 B), where
+// the whole file at -O2 costs +372 B (Exoddus, sh2eb-elf-size of the object,
+// 512.ae.8 tree; same loop as the file at -O2, read in the disassembly). Both
+// together in Oddysee (512.ao.2 against 512.ao.3, 30 demos, Mednafen):
+// RayCast_40C410 0.405 -> 0.322 ms a tick over the play screens.
+__attribute__((optimize("O2")))
 s16 Collisions::RayCast_40C410(FP X1_16_16, FP Y1_16_16, FP X2_16_16, FP Y2_16_16, PathLine** ppLine, FP* hitX, FP* hitY, u32 modeMask)
 {
     // NOTE: The local static k256_dword_5BC034 is omitted since its actually just a constant of 256
@@ -200,7 +221,7 @@ s16 Collisions::RayCast_40C410(FP X1_16_16, FP Y1_16_16, FP X2_16_16, FP Y2_16_1
     for (s32 i = 0; i < field_C_max_count; i++)
     {
         PathLine* pLine = &field_0_pArray[i];
-        if (!(1 << (pLine->field_8_type % 32) & modeMask))
+        if (!(kTethysLineTypeBit[pLine->field_8_type & 31u] & modeMask)) // SATURN: see kTethysLineTypeBit
         {
             // Not a match on type
             continue;
