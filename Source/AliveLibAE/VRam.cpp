@@ -76,6 +76,10 @@ EXPORT s32 CC Vram_Is_Area_Free_4958F0(PSX_RECT* pRect, s32 depth)
             // per-64-column skyline) that answers "what blocks x" without
             // touching every rect. Measure with gauge `l` on HARDWARE; Ymir does
             // not model CD timing and cannot judge a load-time change at all.
+            //   Revisited in 511.ae.4, and priced per iteration this time:
+            // Tethys_VramRowFree, above Vram_alloc_block, reads the table once a
+            // ROW, not once an x, and sweeps the row's blockers on the stack.
+            // This function stays stock; its figures are there.
             //
             // WHY IT MATTERS HERE AND NOT ON PSX. This function is called once
             // per candidate y by Vram_alloc_block, and once per FG1 chunk plus
@@ -164,6 +168,8 @@ EXPORT s32 CC Vram_Is_Area_Free_4958F0(PSX_RECT* pRect, s32 depth)
 // pricing one iteration and made hardware 80% WORSE. So this build measures and
 // changes NOTHING: the allocator below is byte-for-byte stock, and one photo
 // will now split `l` into l = lc + la + the rest instead of a fourth guess.
+// (That was bt1020. The allocator has not been stock since: the row skips of
+// bt1041/bt1044, the hole list of 495.ao.1 and the row pass of 511.ae.4.)
 //
 // Placed on Vram_alloc_block rather than on Vram_Is_Area_Free: the block search
 // is the caller that iterates y, so it captures the whole descent in one bracket
@@ -185,6 +191,127 @@ struct VaTimer
     VaTimer() : t0(Tethys_RawTicks()) {}
     ~VaTimer() { Tethys_gVaRawAccum += Tethys_RawTicks() - t0; }
 };
+} // namespace
+#endif
+
+#if defined(TETHYS_SATURN)
+// SATURN (511.ae.4): ONE ROW, ONE PASS OVER THE TABLE.
+// Same answer as Vram_Is_Area_Free_4958F0 for the two calls of Vram_alloc_block:
+// the largest x of the row that the page rule allows and no live rect overlaps,
+// or 0 when there is none. The stock loop finds that same x (it only ever skips
+// positions that its first blocker or the page rule makes infeasible: the bt999
+// proof above), but it rescans the table from index 0 at every x it tries, and
+// in Exoddus the table lives in LWRAM (its map file), where every read is dear:
+// about 62 cycles a stock overlap test there, fitted on the timed searches of
+// the trace below.
+// Here the rects that cross the row's band [y, y+h) are read once, their two x
+// edges kept on the stack in the order of their right edge, and one sweep
+// from the right finds x. Not bt999 again: bt999 read the whole table at EVERY
+// x; this reads it once a ROW, and its inner step touches the stack only.
+//
+// MEASURED [Mednafen 1.32.1, no cartridge, French discs, test builds with a
+// switch written in an emulator state; every change of the table recorded in
+// a ring, read back from states, both legs compared event by event]:
+//  - Exoddus, demo "Glukkon" from the list to its end (511.ae.3): 1441 table
+//    events, the same in both legs; 290 searches, 773.9 ms with the stock walk,
+//    132.9 ms with this one; the longest 35.2 ms -> 4.34 ms; searches over 5 ms
+//    17 -> 0. Both run and compared at every row of that demo: 0 differences.
+//    The pictures, frame by frame from the same state in BWP13C14: 38 game
+//    images in a row (37 searches, 82.8 ms -> 14.7 ms), the same picture at
+//    every one, pixel for pixel; the faster leg had drawn a 39th by then.
+//  - Oddysee, the attract demo of F2P03 (511.ao.1, table in HWRAM): 96 events,
+//    the same in both legs; 39 searches, 42.8 ms -> 14.5 ms. Both run and
+//    compared at every row: 0 differences.
+//  - Offline, the stock walk and this one transcribed: 80 random streams of
+//    6000 events (zero and negative sizes included) and 206 recorded segments,
+//    the same answer at every call.
+// NEVER RUN ON A CONSOLE as of this writing.
+namespace {
+// 512 B of stack. The trace of 511.ae.1 saw at most 90 rects in one band; a
+// fuller band gets the stock walk. The master stack's deepest write, read in a
+// state of the Glukkon demo (511.ae.2), was about 3.5 KB under its top, with
+// more than 11 KB never written below it.
+const s32 kTethysBand = 128;
+
+s32 Tethys_VramRowFree(PSX_RECT* pRect, s32 depth)
+{
+    // The page rule of Vram_Is_Area_Free, (w << s) + ((x & 63) << s) > 256 with
+    // s = 2 - depth, is (x & 63) + w > P with P = 256 >> s. When w > P no x passes
+    // it and the stock walk steps x down to -1: the same 0, at once. P is spelled
+    // out, not shifted: the SH-2 has no shift by a variable count (a ___ashrsi3
+    // call in the code GCC generated). A depth outside 0-2, which the game never
+    // asks for, gets the stock walk itself.
+    if (depth < 0 || depth > 2)
+    {
+        return Vram_Is_Area_Free_4958F0(pRect, depth);
+    }
+    const s32 w = pRect->w;
+    const s32 P = depth == 0 ? 64 : (depth == 1 ? 128 : 256);
+    if (w > P || w > 1024)
+    {
+        return 0;
+    }
+    const s32 y0 = pRect->y;
+    const s32 y1 = y0 + pRect->h;
+    const s32 n = sVramNumberOfAllocations_5CC888;
+    const PSX_RECT* t = sVramAllocations_5CB888;
+    // Right edge in the high half, left edge in the low half, largest first.
+    s32 band[kTethysBand];
+    s32 k = 0;
+    for (s32 i = 0; i < n; i++, t++)
+    {
+        // The y half of Vram_rects_overlap_4959E0, for this row.
+        if (t->y < y1 && t->y + t->h > y0)
+        {
+            if (k == kTethysBand)
+            {
+                return Vram_Is_Area_Free_4958F0(pRect, depth);
+            }
+            const s32 key = ((t->x + t->w) << 16) | (t->x & 0xFFFF);
+            s32 j = k++;
+            while (j > 0 && band[j - 1] < key)
+            {
+                band[j] = band[j - 1];
+                j--;
+            }
+            band[j] = key;
+        }
+    }
+    s32 x = 1024 - w;
+    if ((x & 63) + w > P)
+    {
+        x = (x & ~63) + (P - w); // the largest x of this 64-column page the rule allows
+    }
+    // The x half of the overlap test, rect by rect from the largest right edge:
+    //  - a right edge at or left of x ends the sweep: so do all the ones after it;
+    //  - a rect wholly right of x stays clear of every x still to come (x only
+    //    goes down);
+    //  - any other one blocks x, and every place down to its left edge minus w:
+    //    x goes there, then to the page rule. The ones already passed stay clear.
+    for (s32 j = 0; j < k; j++)
+    {
+        if ((band[j] >> 16) <= x)
+        {
+            break;
+        }
+        const s32 lo = static_cast<s16>(band[j]);
+        if (lo >= x + w)
+        {
+            continue;
+        }
+        x = lo - w;
+        if (x < 0)
+        {
+            return 0;
+        }
+        if ((x & 63) + w > P)
+        {
+            x = (x & ~63) + (P - w);
+        }
+    }
+    pRect->x = static_cast<s16>(x);
+    return 1;
+}
 } // namespace
 #endif
 
@@ -210,7 +337,11 @@ EXPORT s32 CC Vram_alloc_block_4957B0(PSX_RECT* pRect, s32 depth)
             // cast.
             if ((pRect->y % 256) + pRect->h <= 256)
             {
+#ifdef TETHYS_SATURN
+                if (Tethys_VramRowFree(pRect, depth)) // SATURN (511.ae.4): one pass over the table, see above
+#else
                 if (Vram_Is_Area_Free_4958F0(pRect, depth))
+#endif
                 {
                     return 1;
                 }
@@ -259,7 +390,11 @@ EXPORT s32 CC Vram_alloc_block_4957B0(PSX_RECT* pRect, s32 depth)
         const s16 yPos = pRect->y;
         if (pRect->h + yPos <= 255 || yPos >= 256)
         {
+#ifdef TETHYS_SATURN
+            if (!Tethys_VramRowFree(pRect, depth)) // SATURN (511.ae.4): one pass over the table, see above
+#else
             if (!Vram_Is_Area_Free_4958F0(pRect, depth))
+#endif
             {
 #ifdef TETHYS_SATURN
                 // SATURN (bt1041): SKIP THE ROWS THAT CANNOT BE THE ANSWER.
@@ -357,8 +492,9 @@ EXPORT s32 CC Vram_alloc_block_4957B0(PSX_RECT* pRect, s32 depth)
 // the place flush to the left of the last search (2.44 with 16 entries), and
 // keeping the remembered holes out of a small rect's search (2.30 with both).
 // 0.3 and 0.15 ms a tick for about twice the code.
-//   What is left is the search itself, about 125 of them in those 209 ticks at
-// 4 to 5 ms each: not touched (bt999, above).
+//   What was left then was the search itself, about 125 of them in those 209
+// ticks at 4 to 5 ms each, left alone in 497.ae.6 (bt999, above). 511.ae.4
+// took it on: Tethys_VramRowFree, above Vram_alloc_block, with its figures.
 //   The pictures: 39 game images in a row with the list off and with this
 // setting, the same picture at every one, pixel for pixel. NEVER RUN ON A
 // CONSOLE as of this writing.
