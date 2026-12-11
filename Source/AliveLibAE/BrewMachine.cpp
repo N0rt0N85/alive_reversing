@@ -160,8 +160,9 @@ void BrewMachine::vUpdate_4132C0()
 void BrewMachine::vRender_4133F0(PrimHeader** ppOt)
 {
 #ifdef TETHYS_SATURN
-    // SATURN (U1c T15): the counter is not drawn while paused (Font.hpp,
-    // Tethys_PauseHidesText); the machine's own animation still is.
+    // SATURN (U1c T15): the counter is not drawn while the palette veil
+    // carries the pause (Font.hpp, Tethys_PauseHidesText); the machine's own
+    // animation still is.
     if (gMap_5C3030.field_4_current_camera == field_1E6_cam_id && !Tethys_PauseHidesText())
 #else
     if (gMap_5C3030.field_4_current_camera == field_1E6_cam_id)

@@ -100,10 +100,12 @@ ALIVE_ARY_EXTERN(Font_AtlasEntry, 169, sFont2Atlas_551FD8);
 // LCDScreen's second palette calls it directly.
 void Tethys_PalSetCompiled(s16 palX, s16 palY, s16 depth, const u8* pPalette);
 
-// SATURN (U1c L1/L5b/T15, AO 442.ao.7 twin): true while the pause menu is up.
-// Every in-world text (LCD marquee, status boards, gas clock, meter countdown,
-// brew counter) is composited by the renderer's text path, which the pause
-// veil does not walk: drawn, it stays bright over the dimmed screen, so these
-// texts are not drawn while paused. Defined in PauseMenu.cpp.
+// SATURN (U1c L1/L5b/T15, AO 442.ao.7 twin): true while the pause menu is up
+// and the palette veil carries it (514.ae.3). Every in-world text (LCD marquee,
+// status boards, gas clock, meter countdown, brew counter) is composited by
+// the renderer's text path, which the palette veil does not walk: drawn, it
+// would stay bright over the dimmed screen, so these texts (and FG1) are not
+// drawn then. Under the veil plane, the usual case, it is false and they are
+// drawn, dimmed. Defined in PauseMenu.cpp.
 bool Tethys_PauseHidesText();
 #endif

@@ -9,6 +9,7 @@
 #include "PathDataExtensions.hpp"
 #ifdef TETHYS_SATURN
 #include "PauseMenu.hpp" // SATURN 442.ao.7: hidden while paused, see VRender
+extern "C" int Tethys_PauseVeilByPalettes(); // SATURN 514.ao.3: src/renderer_saturn.cxx, 1 = the palette veil carries the pause
 #endif
 
 namespace AO {
@@ -124,8 +125,9 @@ void LCDStatusBoard::VRender_441AB0(PrimHeader** ppOt)
 {
 #ifdef TETHYS_SATURN
     // SATURN 442.ao.7: hidden while the pause menu is up, same reason as
-    // LCDScreen (see its VRender).
-    if (pPauseMenu_5080E0 && pPauseMenu_5080E0->field_11C)
+    // LCDScreen (see its VRender), and since 514.ao.3 only when the palette
+    // veil carries the pause.
+    if (pPauseMenu_5080E0 && pPauseMenu_5080E0->field_11C && Tethys_PauseVeilByPalettes())
     {
         return;
     }

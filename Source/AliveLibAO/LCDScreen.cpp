@@ -17,6 +17,7 @@
 #include "../AliveLibCommon/PathDataExtensionsTypes.hpp"
 #ifdef TETHYS_SATURN
 #include "PauseMenu.hpp" // SATURN 442.ao.7: hidden while paused, see VRender
+extern "C" int Tethys_PauseVeilByPalettes(); // SATURN 514.ao.3: src/renderer_saturn.cxx, 1 = the palette veil carries the pause
 #include "TethysLang.hpp" // SATURN 478.ao.5: the 90 messages, in the disc's language
 #endif
 
@@ -471,8 +472,10 @@ void LCDScreen::VRender_434400(PrimHeader** ppOt)
 #ifdef TETHYS_SATURN
     // SATURN 442.ao.7: hidden while the pause menu is up, like FG1 (see its
     // VRender): the letters are composited through the text LUT arena, which
-    // the pause veil does not walk, so they stayed bright over a dimmed screen.
-    if (pPauseMenu_5080E0 && pPauseMenu_5080E0->field_11C)
+    // the palette veil does not walk, so they stayed bright over a dimmed
+    // screen. SATURN 514.ao.3: only when the palette veil carries the pause;
+    // under the veil plane they are drawn and dimmed (see FG1).
+    if (pPauseMenu_5080E0 && pPauseMenu_5080E0->field_11C && Tethys_PauseVeilByPalettes())
     {
         return;
     }

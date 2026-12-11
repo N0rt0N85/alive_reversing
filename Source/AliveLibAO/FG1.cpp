@@ -16,6 +16,7 @@
 #include "FG1Reader.hpp"
 #ifdef TETHYS_SATURN
 #include "PauseMenu.hpp" // SATURN 442.ao.7: hidden while paused, see VRender
+extern "C" int Tethys_PauseVeilByPalettes(); // SATURN 514.ao.3: src/renderer_saturn.cxx, 1 = the palette veil carries the pause
 #endif
 
 namespace AO {
@@ -467,12 +468,15 @@ void FG1::VRender_453D50(PrimHeader** ppOt)
         return;
     }
     // SATURN 442.ao.7: NOT DRAWN WHILE THE PAUSE MENU IS UP, at Romain's
-    // request. The veil dims the background (NBG1 colour offset) and every
-    // palette, but these pieces are direct-colour sprites that neither reaches,
-    // so they stayed at full brightness over a dimmed screen. field_11C is 1
-    // exactly while PauseMenu's modal loop runs (set on entry, cleared by every
-    // exit before the loop breaks), so the first game frame draws them again.
-    if (pPauseMenu_5080E0 && pPauseMenu_5080E0->field_11C)
+    // request. The palette veil dims the background (NBG1 colour offset) and
+    // every palette, but these pieces are direct-colour sprites that neither
+    // reaches, so they stayed at full brightness over a dimmed screen. field_11C
+    // is 1 exactly while PauseMenu's modal loop runs (set on entry, cleared by
+    // every exit before the loop breaks), so the first game frame draws them
+    // again. SATURN 514.ao.3: hidden only when the palette veil carries the
+    // pause. The usual veil is now a black VDP2 plane (src/renderer_saturn.cxx,
+    // VeilApply), which dims these pieces with the scene as the PSX does.
+    if (pPauseMenu_5080E0 && pPauseMenu_5080E0->field_11C && Tethys_PauseVeilByPalettes())
     {
         return;
     }

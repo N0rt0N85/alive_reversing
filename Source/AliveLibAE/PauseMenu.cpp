@@ -2406,14 +2406,18 @@ void PauseMenu::Update_48FD80()
 ALIVE_VAR(1, 0x5C9300, PauseMenu*, pPauseMenu_5C9300, nullptr);
 
 #ifdef TETHYS_SATURN
-// SATURN (U1c L1/L5b/T15, AO 442.ao.7 twin): declared in Font.hpp, read by the
-// in-world texts (LCDScreen, LCDStatusBoard, GasCountDown, ColourfulMeter,
-// BrewMachine). Bit 0 of word12C_flags is the pause loop's own condition
-// (Update_48FD80 sets it, every page that leaves clears it): while it is set
-// the loop above renders the drawables under the veil, which the renderer's
-// text compositor does not walk, so a text drawn then would stay bright.
+// SATURN (U1c L1/L5b/T15, AO 442.ao.7 twin): declared in Font.hpp, read by FG1
+// and the in-world texts (LCDScreen, LCDStatusBoard, GasCountDown,
+// ColourfulMeter, BrewMachine). Bit 0 of word12C_flags is the pause loop's own
+// condition (Update_48FD80 sets it, every page that leaves clears it): while it
+// is set the loop above renders the drawables under the veil. SATURN 514.ae.3:
+// they hide only when the palette veil carries the pause, as it reaches neither
+// the renderer's text compositor nor the direct-colour FG1 pieces. Under the
+// black VDP2 plane, the usual veil now, they are drawn and dimmed with the
+// scene, as on the PSX.
+extern "C" int Tethys_PauseVeilByPalettes(); // src/renderer_saturn.cxx
 bool Tethys_PauseHidesText()
 {
-    return pPauseMenu_5C9300 && (pPauseMenu_5C9300->word12C_flags & 1);
+    return pPauseMenu_5C9300 && (pPauseMenu_5C9300->word12C_flags & 1) && Tethys_PauseVeilByPalettes();
 }
 #endif

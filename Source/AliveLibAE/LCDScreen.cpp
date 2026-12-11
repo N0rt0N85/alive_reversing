@@ -366,7 +366,8 @@ void LCDScreen::Update_460A00()
 void LCDScreen::Render_460CB0(PrimHeader** ppOt)
 {
 #ifdef TETHYS_SATURN
-    // SATURN (U1c L1): not drawn while paused (Font.hpp, Tethys_PauseHidesText).
+    // SATURN (U1c L1): not drawn while the palette veil carries the pause
+    // (Font.hpp, Tethys_PauseHidesText).
     if (Tethys_PauseHidesText())
     {
         return;

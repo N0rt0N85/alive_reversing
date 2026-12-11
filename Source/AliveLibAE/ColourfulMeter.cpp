@@ -275,8 +275,9 @@ void ColourfulMeter::vRender_43D2B0(PrimHeader** ppOt)
     }
 
 #ifdef TETHYS_SATURN
-    // SATURN (U1c T15): the countdown digits are not drawn while paused
-    // (Font.hpp, Tethys_PauseHidesText); the bars are not text and stay.
+    // SATURN (U1c T15): the countdown digits are not drawn while the palette
+    // veil carries the pause (Font.hpp, Tethys_PauseHidesText); the bars are
+    // not text and stay.
     if (gbDrawMeterCountDown_5C1BF8 && !Tethys_PauseHidesText())
 #else
     if (gbDrawMeterCountDown_5C1BF8)

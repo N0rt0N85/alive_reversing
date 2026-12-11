@@ -173,7 +173,8 @@ void GasCountDown::vScreenChanged_417700()
 void GasCountDown::vRender_4175A0(PrimHeader** ppOt)
 {
 #ifdef TETHYS_SATURN
-    // SATURN (U1c T15): not drawn while paused (Font.hpp, Tethys_PauseHidesText).
+    // SATURN (U1c T15): not drawn while the palette veil carries the pause
+    // (Font.hpp, Tethys_PauseHidesText).
     if (Tethys_PauseHidesText())
     {
         return;

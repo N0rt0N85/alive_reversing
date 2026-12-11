@@ -299,8 +299,9 @@ void FG1::vRender_49A3C0(PrimHeader** ppOt)
     // drawn every frame. The PC's per-tile IsDirty gate goes with the dirty
     // tiles (InvalidateRect_40EC90 is a no-op here); the renderer itself skips a
     // certified piece that covers nothing. AO 442.ao.7: not drawn while the
-    // pause menu is up (the veil dims NBG1 and the palettes, these direct-colour
-    // pieces would stay bright over it). A refused CHNK leaves no array.
+    // palette veil carries the pause (it dims NBG1 and the palettes, these
+    // direct-colour pieces would stay bright over it); under the veil plane
+    // (514.ae.3) they are drawn and dimmed. A refused CHNK leaves no array.
     if (!field_30_chnk_res || Tethys_PauseHidesText())
     {
         return;
